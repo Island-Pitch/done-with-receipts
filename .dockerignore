@@ -1,0 +1,28 @@
+# Build-context trimming for ops/agent/Dockerfile (built from the repo root).
+# The agent reads a couple of MB; an untrimmed checkout with submodules is
+# hundreds. Every exclusion here is also a statement that the agent does not
+# need that path at runtime — check it when you add a directory.
+
+.git
+.github
+demos
+planning
+inputs
+outputs
+
+# Submodules: the ticket flow needs CLAUDE.md, .claude/, docs/, ops/, wiki/ and
+# scripts/ only. Add one back if a run ever genuinely needs the code.
+# <CODE_SUBMODULE>
+# <STANDARDS_SUBMODULE>
+
+# Anything that intercepts or stubs a network call has no business in the
+# container that performs real writes. Exclude harnesses explicitly, not merely
+# leave them unused — one stray PATH or PYTHONPATH is all it takes.
+ops/agent/harness
+
+.env
+*.env
+**/__pycache__
+**/*.pyc
+.DS_Store
+**/node_modules

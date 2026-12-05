@@ -1,0 +1,31 @@
+# Everything that runs without credentials, on every pull request.
+#
+# No secrets, read-only token, plain `pull_request` (never _target), so a PR
+# from a fork runs here with nothing worth stealing. Make this a required
+# check in the branch ruleset (docs/SETUP.md § 1b, the `workflows` rule).
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: make test
+        run: |
+          pip install --quiet pyyaml
+          make test
+      - name: make demo
+        run: make demo
+      - name: shellcheck
+        run: git ls-files '*.sh' bin ops/tracker/tracker | grep -v '\.md$' | xargs shellcheck -S warning

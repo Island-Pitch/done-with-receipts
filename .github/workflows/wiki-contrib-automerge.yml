@@ -1,0 +1,90 @@
+# The contribution fast lane.
+#
+# A PR that adds ONLY notes under wiki/inbox/ merges itself. Everything else
+# waits for a human. The split is the whole point: an unverified, attributed
+# claim sitting in a quarantine folder cannot mislead anyone who reads its
+# frontmatter, and review friction on THAT is what stops people contributing at
+# all. A change to CLAUDE.md, a skill or a guard changes what the agent DOES,
+# and that always gets a human.
+#
+# OFF until you opt in: set the repository variable WIKI_FASTLANE=true. A
+# self-merging workflow under pull_request_target is a sharp tool, and a fork of
+# this template should not inherit one it never chose.
+#
+# It never checks out the PR. File contents are read through the API at the
+# exact commit the event saw, and the merge is pinned to that commit, so a push
+# between the check and the merge cannot slip a different file in.
+name: wiki-contrib-automerge
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  automerge:
+    runs-on: ubuntu-latest
+    # LOAD-BEARING: pull_request_target runs with write permissions in the
+    # context of the BASE repo. Without an author guard, anyone who can open a
+    # PR can land a file. Restrict to authors you trust, and keep the path check
+    # below as the second lock.
+    #
+    # COLLABORATOR is left out on purpose: it includes read-only outside
+    # collaborators. And the agent's own branches never qualify: text a ticket
+    # dictated must reach main through a person, never through this lane.
+    if: vars.WIKI_FASTLANE == 'true' &&
+        (github.event.pull_request.author_association == 'OWNER' ||
+         github.event.pull_request.author_association == 'MEMBER') &&
+        !startsWith(github.event.pull_request.head.ref, 'agent/') &&
+        github.event.pull_request.user.type != 'Bot'
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Every changed file must be an inbox note
+        id: check
+        run: |
+          set -euo pipefail
+          # The files API, not `gh pr diff --name-only`: the diff lists only the
+          # NEW name of a rename, so moving CLAUDE.md to wiki/inbox/x.md looked
+          # like an added note while deleting CLAUDE.md from main. Every file
+          # must be status "added", under wiki/inbox/, and a .md. The lane adds
+          # notes; it never renames, edits or removes anything.
+          FILES="$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files" \
+                    --jq '.[] | "\(.status) \(.filename)"')"
+          echo "$FILES"
+          if [ -z "$FILES" ] || printf '%s\n' "$FILES" | grep -qvE '^added wiki/inbox/[^/]+\.md$'; then
+            echo "not an inbox-only PR — a human reviews this one"
+            echo "eligible=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "eligible=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate the frontmatter
+        if: steps.check.outputs.eligible == 'true'
+        run: |
+          set -euo pipefail
+          fail=0
+          while IFS= read -r f; do
+            body="$(gh api "repos/$GH_REPO/contents/$f?ref=$HEAD_SHA" --jq .content | base64 -d)"
+            for k in contributed_by date confidence source; do
+              printf '%s\n' "$body" | grep -qE "^${k}:" || { echo "$f: missing '$k'"; fail=1; }
+            done
+            printf '%s\n' "$body" | grep -qE '^confidence: (verified|reported|guess)$' \
+              || { echo "$f: confidence must be verified|reported|guess"; fail=1; }
+          done < <(gh api --paginate "repos/$GH_REPO/pulls/$PR/files" --jq '.[].filename')
+          exit "$fail"
+
+      - name: Merge
+        if: steps.check.outputs.eligible == 'true'
+        run: gh pr merge "$PR" --squash --delete-branch --match-head-commit "$HEAD_SHA"
+
+      - name: Otherwise, say why it is waiting
+        if: steps.check.outputs.eligible != 'true'
+        run: |
+          gh pr comment "$PR" --body "This PR touches files outside \`wiki/inbox/\`, so it is not on the contribution fast lane. A human reviews it. (The fast lane covers notes only — see wiki/SCHEMA.md § The two write-back lanes.)"

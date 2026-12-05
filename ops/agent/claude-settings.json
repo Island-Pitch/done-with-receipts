@@ -1,0 +1,72 @@
+{
+  "_comment": [
+    "The unattended agent's whole permission set. Passed with --settings, in the",
+    "DEFAULT permission mode: under -p, anything not allowed here is refused,",
+    "because nobody is there to answer a prompt. (acceptEdits would approve any",
+    "edit in the working directory, outranking this list, so it is not used.)",
+    "",
+    "Subagents inherit this file: fan-out widens throughput, not privilege. Both",
+    "spellings of the subagent tool are allowed because it was renamed between",
+    "CLI releases, and a rule that stops matching fails closed and silently.",
+    "",
+    "THE RULE: what the agent runs is read-only; what it writes is data.",
+    "  - Bash is the bin/ wrappers by bare name, nothing else. They resolve from",
+    "    AGENT_TOOLS (the read-only image), first on a PATH with no relative entries.",
+    "  - Edit/Write reach only wiki/ in the working copy (guard-secrets.py pins it",
+    "    with AGENT_WRITE_ROOT too). So nothing the agent writes is ever executed.",
+    "  - git is `knowledge` (wiki only, new agent/* branch, PR). No raw git, gh,",
+    "    curl, ssh, cat, date or ls: each reads files, reaches hosts or runs code.",
+    "  - The hooks run from AGENT_TOOLS, not the working copy, and `|| exit 2`",
+    "    makes a crashed hook refuse instead of fail open.",
+    "Threat model and what stays open: SECURITY.md."
+  ],
+  "permissions": {
+    "allow": [
+      "Agent",
+      "Task",
+      "Read(./**)",
+      "Glob",
+      "Grep",
+      "Edit(./wiki/**)",
+      "Bash(tracker:*)",
+      "Bash(triage:*)",
+      "Bash(preflight)",
+      "Bash(preflight:*)",
+      "Bash(platform-api:*)",
+      "Bash(purge)",
+      "Bash(purge:*)",
+      "Bash(progress:*)",
+      "Bash(knowledge:*)"
+    ],
+    "deny": [
+      "Read(//proc/**)",
+      "Read(//tmp/agent-*)",
+      "Read(./.env)",
+      "Read(./.git/config)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${AGENT_TOOLS:-/repo}/scripts/hooks/guard-secrets.py\" || exit 2",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${AGENT_TOOLS:-/repo}/scripts/hooks/guard-generated-pages.py\" || exit 2",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

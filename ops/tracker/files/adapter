@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""The reference tracker adapter: tickets as JSON files in a directory.
+
+Copy this to write your own. It is the whole contract (ops/tracker/CONTRACT.md)
+with no network in the way, which also makes it what `make demo` and the
+conformance test run against.
+
+    TRACKER_FILES_DIR   where tickets live, one KEY.json each (required)
+    TRACKER_FILES_BOT   the bot's account id (default "bot")
+    DESK_PROJECT        the desk project key; ESCALATION_PROJECT the other one
+
+A ticket file holds the fields `get` prints, plus `comments`, `links` and
+`transitions` (a map of status -> legal next statuses; absent = any status in
+the map's keys).
+"""
+import json, os, sys
+from datetime import datetime, timedelta, timezone
+
+D = os.environ.get("TRACKER_FILES_DIR") or sys.exit("TRACKER_FILES_DIR is not set")
+BOT = os.environ.get("TRACKER_FILES_BOT", "bot")
+DESK = os.environ.get("DESK_PROJECT", "DESK")
+ESC = os.environ.get("ESCALATION_PROJECT", "DELIV")
+WORKFLOW = os.path.join(D, "_workflow.json")   # {"Open": ["In progress"], ...}
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def path(k):
+    return os.path.join(D, f"{k}.json")
+
+
+def load(k):
+    try:
+        with open(path(k)) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        sys.exit(f"{k}: not found")
+
+
+def save(t):
+    t["updated"] = now()
+    tmp = path(t["key"]) + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(t, f, indent=1)
+    os.replace(tmp, path(t["key"]))
+
+
+def tickets():
+    for n in sorted(os.listdir(D)):
+        if n.endswith(".json") and not n.startswith("_"):
+            with open(os.path.join(D, n)) as f:
+                yield json.load(f)
+
+
+def legal(t):
+    wf = json.load(open(WORKFLOW)) if os.path.exists(WORKFLOW) else {}
+    return wf.get(t["status"], [s for s in wf if s != t["status"]])
+
+
+def main(verb, *a):
+    if verb == "whoami":
+        print(BOT)
+    elif verb == "count":
+        print(min(50, sum(1 for t in tickets() if t.get("project") == DESK)))
+    elif verb == "claimable":
+        ok = {s.strip().lower() for s in os.environ.get("CLAIMABLE_STATUSES", "").split(",") if s.strip()}
+        for t in sorted(tickets(), key=lambda t: t.get("created", "")):
+            if t.get("project") == DESK and t.get("assignee") == BOT and t["status"].lower() in ok:
+                print(t["key"])
+    elif verb == "recent":
+        since = (datetime.now(timezone.utc) - timedelta(days=int(a[0]))).isoformat()
+        for t in sorted(tickets(), key=lambda t: t.get("updated", ""), reverse=True):
+            if t.get("project") == DESK and t.get("updated", "") >= since:
+                print(f"{t['key']}\t{t['status']}\t{t['updated']}")
+    elif verb == "get":
+        t = load(a[0])
+        print(json.dumps({k: t.get(k) for k in ("key", "type", "project", "summary", "description",
+              "status", "assignee", "reporter", "participants", "created", "updated")}, indent=1))
+    elif verb == "status":
+        print(load(a[0])["status"])
+    elif verb == "comments":
+        print(json.dumps(load(a[0]).get("comments", []), indent=1))
+    elif verb == "comment":
+        t = load(a[0])
+        if a[1] == "public" and t.get("project") != DESK:
+            sys.exit(f"{a[0]} is not on the desk; it has no requester to reply to")
+        t.setdefault("comments", []).append(
+            {"author": BOT, "created": now(), "public": a[1] == "public", "body": sys.stdin.read()})
+        save(t)
+    elif verb == "transitions":
+        print("\n".join(legal(load(a[0]))))
+    elif verb == "transition":
+        t = load(a[0])
+        match = [s for s in legal(t) if s.lower() == a[1].lower()]
+        if not match:
+            sys.exit(f"NOT LEGAL: {a[0]} is '{t['status']}', no move to '{a[1]}'. Legal: {', '.join(legal(t)) or '(none)'}")
+        t["status"] = match[0]
+        save(t)
+    elif verb == "assign":
+        t = load(a[0]); t["assignee"] = a[1]; save(t)
+    elif verb == "escalate":
+        src = load(a[0])
+        n = 1 + max([int(t["key"].split("-")[1]) for t in tickets() if t.get("project") == ESC] or [0])
+        new = {"key": f"{ESC}-{n}", "type": a[1], "project": ESC, "summary": a[2],
+               "description": sys.stdin.read(), "status": "Open", "assignee": None,
+               "reporter": BOT, "participants": [], "created": now(), "comments": [],
+               "links": [{"type": "escalated from", "key": a[0]}]}
+        save(new)
+        src.setdefault("links", []).append({"type": "escalated to", "key": new["key"]})
+        save(src)
+        if not any(l.get("key") == new["key"] for l in load(a[0]).get("links", [])):
+            sys.exit(f"created {new['key']} but the link from {a[0]} did not read back")
+        print(new["key"])
+    elif verb == "link-url":
+        t = load(a[0])
+        links = [l for l in t.setdefault("links", []) if l.get("url") != a[1]]
+        t["links"] = links + [{"url": a[1], "title": a[2]}]
+        save(t)
+    else:
+        sys.exit(f"files adapter: unknown verb {verb}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

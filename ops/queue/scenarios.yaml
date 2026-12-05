@@ -1,0 +1,122 @@
+# The request taxonomy — what the queue ACTUALLY contains.
+#
+# ⚠️ EXAMPLE SHAPE ONLY. Replace every family below with your own, derived from
+# the REAL corpus — every ticket in the project, not from what the pipeline was
+# designed to expect. The original of this file was derived from the full ticket
+# history (about a thousand tickets over two years), and the exercise immediately
+# turned up a label that had arrived dozens of times while appearing in no skill
+# and no filer: every one of them escalated.
+#
+# Re-derive after ANY upstream filer change:
+#   bin/tracker recent 3650 | cut -f1 | while read -r k; do bin/tracker get "$k"; done
+#
+# Then have CI assert this file still covers every family that occurs, so the
+# routing cannot quietly drift away from reality again.
+#
+# route values:
+#   pipeline   run the work pipeline autonomously
+#   triage     read it, decide, act on what maps to a known flow; escalate the rest
+#   escalate   internal comment + assign the human + holding status
+#   hands-off  code-shaped and gated — leave it claimable, name it in the summary
+#
+# Fields:
+#   prefix            literal label the filer emits (matched case-insensitively)
+#   match             regexes for the CONCEPT — upstream relabels without warning,
+#                     so a literal-only match misses the family's own examples
+#   never_autonomous  binding. Outranks any prefix
+#   count/last_seen   real numbers. They are how you notice a family going quiet
+#                     or a new one arriving
+
+meta:
+  derived: YYYY-MM-DD
+  corpus: 0                 # how many tickets you actually read
+  window: [YYYY-MM-DD, YYYY-MM-DD]
+  unprefixed_share: 0.19    # expect 15-20%, STEADY. Humans writing prose, not legacy
+
+families:
+  # ── Live prefixes, emitted by the upstream filer ────────────────────────────
+  - id: routine_update
+    prefix: "[Routine Update]"
+    count: 0
+    last_seen: YYYY-MM-DD
+    route: pipeline
+    match:
+      - '\b(update|swap|replace)\b.*\b(image|artwork|copy|title)\b'
+    notes: >
+      The bread-and-butter case: an attachment plus a target record. Match the
+      record on stable data, never on title. Read the attachment yourself rather
+      than trusting fields the filer inferred.
+
+  - id: suspicious_new_label
+    prefix: "[New Item?]"
+    count: 0
+    last_seen: YYYY-MM-DD
+    route: pipeline
+    match:
+      - 'no[_ ]match[_ ]found'
+    notes: >
+      A KNOWN-FALSE label in the original implementation: the upstream matcher
+      compared timestamps to the minute against a value stored WITH SECONDS, so
+      it declared "new" for records that already existed. Re-match on stable
+      data BEFORE ever drafting. Highest-risk family in the queue — acting on
+      the label instead of re-matching CREATES DUPLICATES. If your filer has an
+      era before and after a fix, compute the era from the ticket's `created`
+      date so it is not a judgement call.
+
+  - id: multi_part_update
+    prefix: "[Multi-part Update]"
+    count: 0
+    last_seen: YYYY-MM-DD
+    route: triage
+    notes: >
+      Usually several asks in one ticket. Count them first (SKILLS.md rule 6)
+      and work in blast-radius order.
+
+  # ── Unprefixed prose, ~19% of the corpus and NOT a legacy pattern ───────────
+  - id: prose_artwork
+    count: 0
+    last_seen: YYYY-MM-DD
+    route: triage
+    match:
+      - '\b(artwork|graphic|banner|image)\b'
+      - '\bchange in\b'
+    notes: >
+      A human writing prose instead of a filer emitting a label. Read the body.
+
+  # ── Code-shaped: gated, never worked autonomously ───────────────────────────
+  - id: code_work
+    prefix: "[Bug]"
+    count: 0
+    last_seen: YYYY-MM-DD
+    route: hands-off
+    match:
+      - '\[(bug|defect|regression)\]'
+      - '\b(plugin|css|stylesheet|php error|javascript error)\b'
+    notes: >
+      Open a delivery issue and link it (docs/ATLASSIAN.md). Leave the desk
+      ticket claimable and name it in the run summary — do NOT reassign the desk
+      ticket to the engineer, or one person holds two tickets for one job and
+      nobody holds the client.
+
+  # ── never_autonomous: money and uptime ──────────────────────────────────────
+  # These are ALSO caught by triage.py's own MONEY/OUTAGE regexes, which run
+  # BEFORE any prefix lookup. Listed here so the taxonomy is complete and the
+  # counts are honest — the regexes are the enforcement.
+  - id: money
+    count: 0
+    last_seen: YYYY-MM-DD
+    route: escalate
+    never_autonomous: true
+    match:
+      - '\b(pricing|repric\w*|refund|invoice|discount)\b'
+    notes: >
+      The largest unprefixed family in the original corpus, and the one where acting wrongly costs real money.
+
+  - id: outage
+    count: 0
+    last_seen: YYYY-MM-DD
+    route: escalate
+    never_autonomous: true
+    match:
+      - '\boutage\b'
+    notes: Needs a human NOW. Do not queue it.

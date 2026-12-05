@@ -1,0 +1,94 @@
+# The agent, as a forge job.
+#
+# Same image, same skill, same settings file as the serverless target — see
+# docs/RUNNER.md § One image, two targets. This target exists because it is the
+# cheapest way to run the agent before any cloud infrastructure exists, and it
+# stays useful afterwards as the "run it by hand on this ticket" button.
+#
+# Trade-off, stated plainly: a forge job has no hard wall clock the agent can
+# read, so the budget protocol in the skill degrades to a soft one here. For
+# scheduled unattended work prefer the serverless target.
+name: ticket-agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      ticket:
+        description: "Ticket key (blank = oldest claimable)"
+        required: false
+  # Uncomment to poll. Note a schedule is NOT a trigger for the things that have
+  # no trigger — the sweeps in the skill are what catch those.
+  # schedule:
+  #   - cron: "*/15 * * * *"
+
+# One at a time. The worst failure mode in this whole system is two runs posting
+# the same client-visible comment, and `cancel-in-progress: false` means a
+# second dispatch QUEUES rather than killing a run mid-write.
+concurrency:
+  group: ticket-agent
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write        # the agent commits durable knowledge back
+      pull-requests: write   # ... and opens PRs. It may NOT merge them.
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          # Otherwise the job token sits in .git/config, inside the agent's
+          # readable checkout. The step below hands it to git from the env.
+          persist-credentials: false
+
+      - name: Install the agent CLI
+        run: npm install -g @anthropic-ai/claude-code@2.1.337
+
+      - name: Preflight
+        env:
+          JIRA_SITE: ${{ secrets.JIRA_SITE }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          PLATFORM_BASE: ${{ secrets.PLATFORM_BASE }}
+          PLATFORM_USER: ${{ secrets.PLATFORM_USER }}
+          PLATFORM_TOKEN: ${{ secrets.PLATFORM_TOKEN }}
+        run: ops/queue/preflight.sh
+
+      # The same entrypoint as the serverless target, so the same two-tree rule
+      # holds: the tools are a ROOT-OWNED copy the agent's user cannot change,
+      # and the agent works in /tmp/repo, where it can write only wiki/. See
+      # SECURITY.md for what this target still does not have (a read-only image).
+      - name: Lock the tools
+        run: |
+          sudo cp -a "$GITHUB_WORKSPACE" /opt/agent-tools
+          sudo rm -rf /opt/agent-tools/.git
+          sudo chown -R root:root /opt/agent-tools
+          sudo chmod -R go-w /opt/agent-tools
+
+      - name: Work the queue
+        env:
+          JIRA_SITE: ${{ secrets.JIRA_SITE }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+          PLATFORM_BASE: ${{ secrets.PLATFORM_BASE }}
+          PLATFORM_USER: ${{ secrets.PLATFORM_USER }}
+          PLATFORM_TOKEN: ${{ secrets.PLATFORM_TOKEN }}
+          # Subscription token preferred; the metered key is the fallback. Never
+          # export both — see docs/RUNNER.md § Which credential pays.
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AGENT_GITHUB_REPO: ${{ github.repository }}
+          AGENT_REPO_ROOT: /opt/agent-tools
+          AGENT_SKIP_PULL: "1"
+          # Through env, never ${{ }} inside run: — a ticket input of
+          # `$(...)` would otherwise execute in this shell, with these secrets.
+          # entrypoint.sh validates it against the desk key pattern.
+          TICKET: ${{ inputs.ticket }}
+        run: /opt/agent-tools/ops/agent/entrypoint.sh "$TICKET"
+
+      - name: Token spend
+        if: always()
+        run: cat /tmp/agent-usage.json 2>/dev/null || echo "no usage recorded"

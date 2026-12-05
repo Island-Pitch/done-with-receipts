@@ -1,0 +1,117 @@
+# Rebuild and redeploy the agent when anything baked into its image changes.
+#
+# The image carries the repo, so a merge that edits the SKILL and does not
+# redeploy leaves the cloud agent running last week's procedure — while the
+# interactive one runs this week's. That divergence is invisible until the two
+# disagree on a live ticket.
+#
+# This deploys CODE only. It never touches a schedule: a deploy must not be able
+# to change when or how often the agent runs.
+name: deploy-agent-lambda
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".claude/**"
+      - "ops/**"
+      - "docs/**"
+      - "wiki/**"
+      - "scripts/**"
+      - "bin/**"
+      - "CLAUDE.md"
+      - "Makefile"
+      - ".github/workflows/deploy-agent-lambda.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-agent-lambda
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write        # OIDC. There is no stored cloud key anywhere.
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Dormant until the deploy role exists (ops/agent/setup-ci-deploy.sh sets
+    # this variable). A fresh fork has no cloud infrastructure yet, and a
+    # workflow that red-Xes on a repo's first commit teaches everyone to ignore
+    # the one check that later matters.
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
+        id: ecr
+
+      - name: Build
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+          . ops/agent/config.sh
+          SHA="$(git rev-parse --short HEAD)"
+          echo "IMAGE=$REGISTRY/$ECR_REPO" >> "$GITHUB_ENV"
+          echo "SHA=$SHA" >> "$GITHUB_ENV"
+          docker build --platform "linux/$AGENT_IMAGE_ARCH" \
+            --build-arg "AGENT_REPO_SHA=$SHA" \
+            --build-arg "SHELL_TIER_HOSTS=${{ vars.SHELL_TIER_HOST }}" \
+            -t "$AGENT_NAME:local" \
+            -t "$REGISTRY/$ECR_REPO:$SHA" \
+            -t "$REGISTRY/$ECR_REPO:latest" \
+            -f ops/agent/Dockerfile .
+
+      # Before the push: every one of these failures would otherwise surface as
+      # an opaque INIT error with no mention of the real cause.
+      - name: Smoke-test the image
+        run: |
+          . ops/agent/config.sh
+          ops/agent/image-smoke.sh "$AGENT_NAME:local"
+
+      - name: Record the image we are replacing
+        run: |
+          . ops/agent/config.sh
+          echo "PREV=$(aws lambda get-function-configuration \
+            --function-name "$AGENT_NAME" --query ImageUri --output text)" >> "$GITHUB_ENV"
+
+      - name: Push and point the function at it
+        run: |
+          set -euo pipefail
+          . ops/agent/config.sh
+          docker push "$IMAGE:$SHA"
+          docker push "$IMAGE:latest"
+          aws lambda update-function-code --function-name "$AGENT_NAME" \
+            --image-uri "$IMAGE:$SHA" --no-cli-pager >/dev/null
+          aws lambda wait function-updated --function-name "$AGENT_NAME"
+
+      # The gate. Claims no ticket, writes nothing, exercises the REAL
+      # credentials over the REAL network path from inside the sandbox — the one
+      # thing no local check can do.
+      - name: Self-test, and roll back on failure
+        run: |
+          set -uo pipefail
+          . ops/agent/config.sh
+          aws lambda invoke --function-name "$AGENT_NAME" \
+            --payload "$(printf '%s' '{"selftest":true}' | base64)" \
+            --no-cli-pager /tmp/out.json >/dev/null
+          cat /tmp/out.json; echo
+          V="$(jq -r '.status // "error"' /tmp/out.json 2>/dev/null)"
+          case "$V" in
+            ok)       echo "deploy ok" ;;
+            degraded) echo "::warning:: deployed, DEGRADED — a tier is down but the image is sound" ;;
+            *)        echo "::error:: self-test returned '$V' — rolling back to $PREV"
+                      aws lambda update-function-code --function-name "$AGENT_NAME" \
+                        --image-uri "$PREV" --no-cli-pager >/dev/null
+                      aws lambda wait function-updated --function-name "$AGENT_NAME"
+                      exit 1 ;;
+          esac

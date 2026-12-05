@@ -1,0 +1,35 @@
+# Path-conditional review. This file is the ONLY path-aware review mechanism on
+# the forge — branch rulesets cannot condition on paths.
+#
+# Pair it with a ruleset whose pull_request rule has:
+#     "required_approving_review_count": 0
+#     "require_code_owner_review": true
+#
+# Those two together mean: a PR touching only UNOWNED paths needs no approval
+# and may auto-merge, while a PR touching one line of anything owned below
+# cannot merge without an owner. A non-zero review count would break the
+# knowledge fast lane, so leave it at 0 and let ownership decide.
+#
+# See docs/SETUP.md §1b "The two lanes, as automation". Copy this file to
+# .github/CODEOWNERS in your fork and replace the placeholders.
+
+# ── Behaviour. Changing any of this changes what the agent DOES. ──────────────
+*                       @<ORG>/<REVIEW_TEAM>
+/ops/                   @<ORG>/<REVIEW_TEAM>
+/.claude/               @<ORG>/<REVIEW_TEAM>
+/.github/               @<ORG>/<REVIEW_TEAM>
+/scripts/               @<ORG>/<REVIEW_TEAM>
+/Makefile               @<ORG>/<REVIEW_TEAM>
+/CLAUDE.md              @<ORG>/<REVIEW_TEAM>
+
+# Wiki PAGES are curated truths — a human promoted them, a human reviews them.
+/wiki/                  @<ORG>/<REVIEW_TEAM>
+
+# ── Knowledge. Deliberately UNOWNED. ─────────────────────────────────────────
+# This single omission is what makes the contribution fast lane possible: an
+# attributed, unverified claim in a quarantine folder cannot mislead anyone who
+# reads its frontmatter, and review friction here means nobody contributes at
+# all. The auto-merge workflow additionally requires that EVERY changed file in
+# the PR matches wiki/inbox/*.md, so a note cannot carry a behaviour change in
+# with it.
+/wiki/inbox/

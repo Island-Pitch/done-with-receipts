@@ -1,0 +1,20 @@
+name: Bug
+description: Something in this repo does the wrong thing
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: {required: true}
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: Commands, inputs, and the output. Strip any client data and credentials.
+    validations: {required: true}
+  - type: dropdown
+    id: false-success
+    attributes:
+      label: Did anything report success when it hadn't succeeded?
+      options: ["No", "Yes", "Not sure"]
+    validations: {required: true}

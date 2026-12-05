@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or help with your deployment
+    url: https://github.com/Island-Pitch/done-with-receipts/discussions
+    about: Ask in Discussions. Issues are for bugs in this repo.
+  - name: Security vulnerability
+    url: https://github.com/Island-Pitch/done-with-receipts/security/advisories/new
+    about: Report privately. Please don't open a public issue.

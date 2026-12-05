@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Jira Service Management adapter for ops/tracker/tracker. Transport only:
+policy (key checks, visibility, the voice gate) lives in the tracker front.
+
+    JIRA_SITE JIRA_EMAIL JIRA_API_TOKEN   credentials, read at call time
+    DESK_PROJECT                          the JSM desk project key
+    JIRA_JSM_PROJECTS                     every JSM project key (space-separated)
+    JIRA_DELIVERY_PROJECT                 the Jira Software escalation project
+    JIRA_ESCALATION_LINK                  link type name (default "Developer Escalations")
+    CLAIMABLE_STATUSES                    comma-separated
+
+The quirks below each cost a real run something. Full notes: docs/ATLASSIAN.md.
+"""
+import base64, json, os, re, sys, urllib.error, urllib.parse, urllib.request
+
+SITE = (os.environ.get("JIRA_SITE") or "").rstrip("/")
+DESK = os.environ.get("DESK_PROJECT", "DESK")
+JSM = set((os.environ.get("JIRA_JSM_PROJECTS") or DESK).split())
+DELIV = os.environ.get("JIRA_DELIVERY_PROJECT", "")
+LINK = os.environ.get("JIRA_ESCALATION_LINK", "Developer Escalations")
+
+
+def api(method, path, body=None, ok=(200, 201, 204)):
+    email, token = os.environ.get("JIRA_EMAIL"), os.environ.get("JIRA_API_TOKEN")
+    if not (SITE and email and token):
+        sys.exit("need JIRA_SITE, JIRA_EMAIL and JIRA_API_TOKEN")
+    auth = base64.b64encode(f"{email}:{token}".encode()).decode()
+    req = urllib.request.Request(SITE + path, method=method,
+                                 data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Basic " + auth, "Accept": "application/json",
+                                          "Content-Type": "application/json",
+                                          "X-ExperimentalApi": "opt-in"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read()
+            code = r.status
+    except urllib.error.HTTPError as e:
+        # ⚠️ Jira answers an issue you may not see with 404 "does not exist", so
+        # a credential problem looks exactly like a missing ticket.
+        hint = " (Jira says 404 for 'no permission' too: check credentials)" if e.code == 404 else ""
+        sys.exit(f"HTTP {e.code} on {method} {path.split('?')[0]}{hint}: {e.read()[:200]!r}")
+    except urllib.error.URLError as e:
+        sys.exit(f"cannot reach Jira: {e.reason}")
+    if code not in ok:
+        sys.exit(f"HTTP {code} on {method} {path.split('?')[0]}")
+    return json.loads(raw) if raw.strip() else {}
+
+
+def search(jql, fields, n):
+    # ⚠️ An unauthenticated search answers 200 with an EMPTY list, not 401. Never
+    # read an empty result here as "nothing to do": that is what `count` is for.
+    q = urllib.parse.urlencode({"jql": jql, "fields": fields, "maxResults": n})
+    return api("GET", f"/rest/api/3/search/jql?{q}").get("issues") or []
+
+
+def text(node):
+    """ADF (or a plain string) -> text, keeping paragraph breaks."""
+    if isinstance(node, str):
+        return node
+    if isinstance(node, list):
+        return "".join(text(c) for c in node)
+    if not isinstance(node, dict):
+        return ""
+    t, inner = node.get("type"), text(node.get("content") or [])
+    if t == "text":
+        return node.get("text") or ""
+    if t == "hardBreak":
+        return "\n"
+    return inner + ("\n" if t in ("paragraph", "heading", "listItem", "codeBlock", "blockquote") else "")
+
+
+def adf(s):
+    """Text -> ADF, one paragraph per blank-line-separated block."""
+    paras = [p for p in re.split(r"\n\s*\n", s.strip()) if p.strip()]
+    return {"type": "doc", "version": 1, "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": p}]} for p in paras]}
+
+
+def who(u):
+    return (u or {}).get("accountId")
+
+
+def participants(key, fields):
+    # ⚠️ A CUSTOM field whose id differs per instance; a guessed id returns no
+    # field at all, silently, so every ticket looks like nobody is on it. So:
+    # discover it by name, and fall back to the service-desk endpoint.
+    out = []
+    for f in api("GET", "/rest/api/3/field"):
+        if "participant" in (f.get("name") or "").lower() and isinstance(fields.get(f["id"]), list):
+            out += [who(p) for p in fields[f["id"]]]
+    if not out and key.split("-")[0] in JSM:
+        try:
+            out = [who(p) for p in api("GET", f"/rest/servicedeskapi/request/{key}/participant").get("values") or []]
+        except SystemExit:
+            pass
+    return sorted(set(filter(None, out)))
+
+
+def legal(key):
+    return [(t["to"]["name"], t["id"], t["name"])
+            for t in api("GET", f"/rest/api/3/issue/{key}/transitions").get("transitions") or []]
+
+
+def main(verb, *a):
+    if verb == "whoami":
+        print(api("GET", "/rest/api/3/myself").get("accountId") or sys.exit("no accountId"))
+    elif verb == "count":
+        print(len(search(f"project = {DESK} ORDER BY created DESC", "summary", 50)))
+    elif verb == "claimable":
+        st = ", ".join(f'"{s.strip()}"' for s in os.environ.get("CLAIMABLE_STATUSES", "").split(",") if s.strip())
+        if not st:
+            sys.exit("CLAIMABLE_STATUSES is empty")
+        for i in search(f"project = {DESK} AND assignee = currentUser() AND status IN ({st}) ORDER BY created ASC",
+                        "summary", 50):
+            print(i["key"])
+    elif verb == "recent":
+        # ⚠️ Done tickets COUNT: clients reply to the closure email.
+        for i in search(f"project = {DESK} AND updated >= -{int(a[0])}d ORDER BY updated DESC", "status,updated", 40):
+            print(f"{i['key']}\t{i['fields']['status']['name']}\t{i['fields']['updated']}")
+    elif verb == "get":
+        i = api("GET", f"/rest/api/3/issue/{a[0]}")
+        f = i.get("fields") or {}
+        print(json.dumps({"key": i["key"], "type": (f.get("issuetype") or {}).get("name"),
+                          "project": (f.get("project") or {}).get("key"), "summary": f.get("summary"),
+                          "description": text(f.get("description")).strip(),
+                          "status": (f.get("status") or {}).get("name"), "assignee": who(f.get("assignee")),
+                          "reporter": who(f.get("reporter")), "participants": participants(a[0], f),
+                          "created": f.get("created"), "updated": f.get("updated")}, indent=1))
+    elif verb == "status":
+        print(api("GET", f"/rest/api/3/issue/{a[0]}?fields=status")["fields"]["status"]["name"])
+    elif verb == "comments":
+        cs = api("GET", f"/rest/api/3/issue/{a[0]}/comment?maxResults=100&expand=properties").get("comments") or []
+        out = []
+        for c in cs:
+            # JSM marks internal notes with the sd.public.comment property.
+            props = {p.get("key"): p.get("value") for p in c.get("properties") or []}
+            internal = (props.get("sd.public.comment") or {}).get("internal", False)
+            out.append({"author": who(c.get("author")), "created": c.get("created"),
+                        "public": (a[0].split("-")[0] in JSM) and not internal, "body": text(c.get("body")).strip()})
+        print(json.dumps(out, indent=1))
+    elif verb == "comment":
+        body = sys.stdin.read()
+        if a[0].split("-")[0] in JSM:
+            # ⚠️ On a team-managed JSM project an internal note is the Service
+            # Desk API's public:false. Classic comment visibility is rejected.
+            api("POST", f"/rest/servicedeskapi/request/{a[0]}/comment", {"public": a[1] == "public", "body": body})
+        elif a[1] == "public":
+            # ⚠️ The servicedeskapi 404s on a Jira Software project with "The
+            # service project you are trying to view does not exist". There is
+            # no requester to reply to there anyway.
+            sys.exit(f"{a[0]} is not a service-desk project; it has no public side")
+        else:
+            api("POST", f"/rest/api/3/issue/{a[0]}/comment", {"body": adf(body)})
+    elif verb == "transitions":
+        print("\n".join(t[0] for t in legal(a[0])))
+    elif verb == "transition":
+        # ⚠️ By NAME, never by id: one desk has a workflow per request type and the
+        # ids disagree; on one type, the id that closes elsewhere REOPENS.
+        # Case-insensitive, on target status or transition name.
+        ts = legal(a[0])
+        tid = next((t[1] for t in ts if a[1].lower() in (t[0].lower(), t[2].lower())), None)
+        if not tid:
+            sys.exit(f"NOT LEGAL: no move from here to '{a[1]}'. Legal: {', '.join(t[0] for t in ts) or '(none)'}")
+        api("POST", f"/rest/api/3/issue/{a[0]}/transitions", {"transition": {"id": tid}})
+    elif verb == "assign":
+        api("PUT", f"/rest/api/3/issue/{a[0]}/assignee", {"accountId": a[1]})
+    elif verb == "escalate":
+        if not DELIV:
+            sys.exit("JIRA_DELIVERY_PROJECT is not set")
+        new = api("POST", "/rest/api/3/issue", {"fields": {
+            "project": {"key": DELIV}, "issuetype": {"name": a[1]}, "summary": a[2],
+            "description": adf(sys.stdin.read())}}).get("key") or sys.exit("create returned no key")
+        # ⚠️ INVERTED: inwardIssue gets the OUTWARD phrasing. inward = delivery,
+        # outward = desk yields "<desk> is escalated to <delivery>". Backwards
+        # looks identical in the response, so read it back before succeeding.
+        api("POST", "/rest/api/3/issueLink", {"type": {"name": LINK},
+            "inwardIssue": {"key": new}, "outwardIssue": {"key": a[0]}})
+        links = api("GET", f"/rest/api/3/issue/{a[0]}?fields=issuelinks")["fields"].get("issuelinks") or []
+        if not any((l.get("inwardIssue") or {}).get("key") == new for l in links):
+            sys.exit(f"created {new} but the link from {a[0]} did not read back")
+        print(new)
+    elif verb == "link-url":
+        # globalId makes a repeat a 200 update, not a duplicate link.
+        api("POST", f"/rest/api/3/issue/{a[0]}/remotelink",
+            {"globalId": a[1], "object": {"url": a[1], "title": a[2]}})
+    else:
+        sys.exit(f"jira adapter: unknown verb {verb}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

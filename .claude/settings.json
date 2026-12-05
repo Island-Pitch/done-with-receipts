@@ -1,0 +1,55 @@
+{
+  "$comment": [
+    "INTERACTIVE sessions only. The unattended runner uses ops/agent/claude-settings.json,",
+    "which is far narrower: see SECURITY.md. A person at the keyboard answers the prompts",
+    "this list does not pre-approve. The SessionStart hook puts bin/ on PATH so the same",
+    "bare tool names work here as in the runner."
+  ],
+  "permissions": {
+    "allow": [
+      "Bash(tracker:*)",
+      "Bash(triage:*)",
+      "Bash(preflight)",
+      "Bash(preflight:*)",
+      "Bash(progress:*)",
+      "Bash(knowledge status)",
+      "Bash(make preflight)",
+      "Bash(make preflight-json)",
+      "Bash(make test)",
+      "Bash(make demo)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh pr checks:*)"
+    ],
+    "deny": [
+      "Bash(gh pr merge:*)",
+      "Bash(git push --force:*)",
+      "Bash(make deploy-:*)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -n \"$CLAUDE_ENV_FILE\" ] && echo \"export PATH=\\\"$CLAUDE_PROJECT_DIR/bin:\\$PATH\\\"\" >> \"$CLAUDE_ENV_FILE\"; exit 0"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-generated-pages.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

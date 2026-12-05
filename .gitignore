@@ -1,0 +1,16 @@
+# Local operator secrets cache. NEVER commit.
+.env
+.env.*
+!.env.example
+
+.DS_Store
+__pycache__/
+node_modules/
+planning/
+
+# Point-in-time content dumps
+ops/platform/backups/
+
+# Per-fork client deny list for scripts/check-whitelabel.sh — naming the client
+# in a tracked file would be the leak it is meant to catch.
+.whitelabel-deny

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# tracker — the ONE way the agent and the runner touch the ticket system.
+#
+#   tracker VERB [args]        body (if any) on stdin. See ops/tracker/CONTRACT.md.
+#
+# This file is POLICY: what must hold whatever system sits behind it. Transport
+# lives in ops/tracker/$TRACKER/adapter. Each check below exists because its
+# absence once shipped a wrong write, and they are here, not in an adapter, so
+# that a new adapter cannot forget one.
+#
+# Exit: 0 ok · 1 the adapter failed (network, auth, not found) · 2 usage ·
+#       3 refused by policy
+set -euo pipefail
+# LOAD-BEARING: refuse, don't warn. docs/PRIOR-ART.md §2.
+ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../.." && pwd)"
+. "$ROOT/ops/lib/envfile.sh"
+[ -f "$ROOT/ops/agent/config.sh" ] && . "$ROOT/ops/agent/config.sh"
+
+ADAPTER_NAME="${TRACKER:-jira}"
+[[ $ADAPTER_NAME =~ ^[a-z][a-z0-9_-]*$ ]] || { echo "bad TRACKER name: $ADAPTER_NAME" >&2; exit 2; }
+ADAPTER="$ROOT/ops/tracker/$ADAPTER_NAME/adapter"
+[ -x "$ADAPTER" ] || { echo "no adapter for TRACKER=$ADAPTER_NAME (looked for $ADAPTER)" >&2; exit 2; }
+SIGNOFF="${CREW_SIGNOFF:-— The crew}"
+
+usage () { sed -n '/^| `/p' "$ROOT/ops/tracker/CONTRACT.md" | cut -d'|' -f2 | tr -d '`' | sed 's/^ */  tracker /' >&2; exit 2; }
+die () { echo "$1" >&2; exit "${2:-2}"; }
+# Whole-string match, never grep: grep matches line by line, so "DESK-1<newline>
+# anything" would pass a line-based check.
+key () { [[ ${1:-} =~ ^[A-Z][A-Z0-9]*-[0-9]{1,7}$ ]] || die "not an issue key: ${1:-<missing>}"; }
+arity () { [ "$1" -eq "$2" ] || die "tracker $VERB takes $2 argument(s), got $1. A multi-word value must be ONE quoted argument; a body goes on stdin."; }
+body () {
+  # A body comes from stdin and only stdin. A path argument would let any caller
+  # post any readable file, credentials included, to a ticket.
+  [ -t 0 ] && die "tracker $VERB needs its body on stdin (use a heredoc)"
+  BODY="$(cat)"
+  [ -n "${BODY//[[:space:]]/}" ] || die "empty body"
+}
+
+VERB="${1:-}"; [ -n "$VERB" ] || usage; shift
+for a in "$@"; do case "$a" in --*) die "unknown option $a (tracker takes no flags)";; esac; done
+
+case "$VERB" in
+  whoami|count|claimable) arity $# 0; exec "$ADAPTER" "$VERB" ;;
+  recent)       arity $# 1; [[ $1 =~ ^[0-9]{1,3}$ ]] || die "DAYS must be a number: $1"; exec "$ADAPTER" recent "$1" ;;
+  get|status|comments|transitions) arity $# 1; key "$1"; exec "$ADAPTER" "$VERB" "$1" ;;
+  assign)       arity $# 2; key "$1"; [ -n "$2" ] || die "empty account id"; exec "$ADAPTER" assign "$1" "$2" ;;
+  transition)   arity $# 2; key "$1"; [ -n "$2" ] || die "empty status"; exec "$ADAPTER" transition "$1" "$2" ;;
+  link-url)     arity $# 3; key "$1"; [[ $2 =~ ^https:// ]] || die "link-url takes an https URL: $2"; exec "$ADAPTER" link-url "$1" "$2" "$3" ;;
+  escalate)
+    arity $# 3; key "$1"; [ -n "$2" ] && [ -n "$3" ] || die "escalate KEY TYPE SUMMARY"
+    body; exec "$ADAPTER" escalate "$1" "$2" "$3" <<<"$BODY" ;;
+  comment)
+    # Visibility is REQUIRED and POSITIONAL. It was once an env var, a run wrote
+    # it as a trailing argument, it was dropped, and a "reply to the client"
+    # posted internal: a reply that reaches nobody, looking identical to one
+    # that did.
+    arity $# 2; key "$1"
+    case "$2" in internal|public) ;; *) die "visibility must be 'internal' or 'public', got: $2" ;; esac
+    body
+    if [ "$2" = public ]; then
+      # The crew-voice gate. A public comment speaks as "we" and signs off. A
+      # checked precondition on a client-visible write, not a line in a prompt.
+      # docs/PRIOR-ART.md §6.
+      if grep -Eq "(^|[^A-Za-z0-9_])I($|[^A-Za-z0-9_.-])|(^|[^A-Za-z])I['’](ve|m|ll|d)" <<<"$BODY"; then
+        die "public comment uses first-person 'I'; write as the crew ('we')" 3
+      fi
+      grep -qF "$SIGNOFF" <<<"$(tail -n 3 <<<"$BODY")" || die "public comment must end with '$SIGNOFF'" 3
+    fi
+    exec "$ADAPTER" comment "$1" "$2" <<<"$BODY" ;;
+  -h|--help|help) usage ;;
+  *) die "unknown verb: $VERB (see ops/tracker/CONTRACT.md)" ;;
+esac
