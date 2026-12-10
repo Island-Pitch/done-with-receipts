@@ -123,10 +123,24 @@ unrecognised is refused. A second adapter backed by plain JSON files ships
 alongside the Jira one, so the whole contract fits on one screen.
 [ops/tracker/CONTRACT.md](ops/tracker/CONTRACT.md) has the details.
 
+## Any model, if it earns it
+
+`AGENT_MODEL` and `AGENT_BASE_URL` pick what does the work: an Anthropic model,
+or one on your own hardware. The benchmark says whether you should. It replays
+tickets with a known right answer, and grades what changed, not what the model
+said:
+
+```bash
+make bench ARGS="--model claude-haiku-5-5 -n 3"
+make bench-report
+```
+
+Your own finished tickets make the best cases. [docs/BENCHMARK.md](docs/BENCHMARK.md)
+
 ## What it's not
 
 Not a library you install, and not a model or an agent harness — it sits on top
-of whichever one you use. Not a fit if the agent's work has no external system
+of the one you pick. Not a fit if the agent's work has no external system
 of record to verify against; the whole design leans on being able to re-read
 what you wrote. `docs/PRIOR-ART.md` §4 is an honest list of where this is
 weaker than the state of the art and what to use instead.
@@ -192,6 +206,7 @@ weaker than the state of the art and what to use instead.
 | The Jira adapter: desk vs delivery, internal vs public comments, transitions, escalation | [docs/ATLASSIAN.md](docs/ATLASSIAN.md) |
 | What the agent can and cannot reach, and what is still open | [SECURITY.md](SECURITY.md) |
 | The container, Lambda, budgets, resume, auth, CI auto-deploy, rollback | [docs/RUNNER.md](docs/RUNNER.md) |
+| Choosing the model and harness, and measuring the choice | [docs/BENCHMARK.md](docs/BENCHMARK.md) |
 | How a skill is written so both runners can execute it | [docs/SKILLS.md](docs/SKILLS.md) |
 | The LLM wiki: layers, lanes, lint, hooks | [docs/WIKI.md](docs/WIKI.md) |
 | Why every helper looks the way it does — the CLI rules | [docs/TOOLING.md](docs/TOOLING.md) |
@@ -214,7 +229,9 @@ ops/
   queue/                      preflight · triage · scenarios.yaml (your taxonomy)
   platform/                   api.sh REST helper + the adapter contract
   agent/                      Dockerfile · entrypoint · lambda runtime · dispatcher ·
-                              claude-settings.json · progress · retry-guard · smoke test
+                              launch (model + harness) · claude-settings.json · progress ·
+                              retry-guard · smoke test
+  bench/                      replay known tickets against any model: bench.py · cases.yaml
 wiki/                         SCHEMA · index · hot · log · inbox/   (LLM-maintained)
 scripts/hooks/                PreToolUse guards
 .github/workflows/            ticket-agent · deploy-agent-lambda · wiki-contrib-automerge
@@ -228,6 +245,7 @@ scripts/hooks/                PreToolUse guards
 | `ops/tracker/jira/adapter` | **runnable** — the adapter we run; passes the conformance test against the mock in `make test` |
 | `ops/tracker/files/adapter` | **runnable** — a reference adapter on JSON files: the contract in ~200 lines, and a starting point for yours |
 | `ops/agent/*` | **runnable** — needs the SSM/ECR/function names in `.env` + `ops/agent/config.sh` |
+| `ops/bench/` | **runnable**, with invented cases. Yours come from your own finished tickets |
 | `ops/queue/scenarios.yaml` | **example** — derive yours from the real ticket corpus |
 | `.claude/skills/ticket-queue/SKILL.md` | **template** — the invariants are real, the domain steps are yours |
 | The work pipeline skill (what a ticket actually *does*) | **one toy example**: `.claude/skills/routine-update/`, against a generic records API. Yours is wholly client domain; [docs/SKILLS.md](docs/SKILLS.md) says what it must guarantee |

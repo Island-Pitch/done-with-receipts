@@ -9,14 +9,15 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
-# AGENT_NAME, ECR_REPO, AWS_REGION, … all live in exactly one place.
-include ops/agent/config.sh
-export
+# AGENT_NAME, ECR_REPO, AWS_REGION, … all live in exactly one place. Bash reads
+# it: make cannot, and `include` turned every "${X:-default}" into a literal "".
+$(foreach v,$(shell sed -nE 's/^([A-Z_]+)=.*/\1/p' ops/agent/config.sh),\
+  $(eval export $(v) := $(shell . ops/agent/config.sh; printf '%s' "$$$(v)")))
 
 .PHONY: help preflight preflight-json triage-test guard-test tracker-test demo demo-gif agent-build agent-smoke \
         agent-selftest agent-run agent-sweep agent-deploy agent-rollback \
         agent-logs wiki-verify wiki-sync wiki-sync-dry check-whitelabel test \
-        progress-test
+        progress-test bench bench-report bench-test
 
 help: ## Show this help
 	@grep -hE '^[a-z0-9-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -47,6 +48,17 @@ guard-test: ## Self-test the agent's guard hook against its attack cases
 
 tracker-test: ## The tracker contract's conformance test, on the files AND Jira adapters
 	@scripts/tracker-conformance.sh
+
+# ── Which model, which harness ────────────────────────────────────────────────
+
+bench: ## Replay known tickets against a model: make bench ARGS="--model NAME -n 3"
+	@ops/bench/bench.py $(ARGS)
+
+bench-report: ## Compare what has been run so far, and pick one
+	@ops/bench/bench.py --report
+
+bench-test: ## Self-test the benchmark and its cases (no model)
+	@ops/bench/bench.py --selftest
 
 # ── The unattended runner ─────────────────────────────────────────────────────
 
@@ -102,5 +114,5 @@ wiki-sync-dry: ## Preview what wiki-sync would write
 check-whitelabel: ## Fail if a client identifier has leaked into this repo
 	@scripts/check-whitelabel.sh
 
-test: triage-test progress-test guard-test tracker-test wiki-verify check-whitelabel ## Everything that runs without credentials
+test: triage-test progress-test guard-test tracker-test bench-test wiki-verify check-whitelabel ## Everything that runs without credentials
 	@echo "all local checks passed"
