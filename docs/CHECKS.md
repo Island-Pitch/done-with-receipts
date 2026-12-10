@@ -1,0 +1,136 @@
+# Checks: a rule the agent must follow every time is a tool
+
+A skill is a page of sentences. An agent follows most of them most of the time,
+and the ones it drops are the ones that cost a client's trust: it writes to a
+page nobody asked about, closes a ticket it has not finished, or sends a reply
+full of its own plumbing. We tested this the direct way. The rules were written
+into the skill as plainly as we could write them, and run against a benchmark of
+completed tickets on a small local model and on a frontier model. **Both models
+dropped the same rules in the same places.** The sentences helped where they
+pointed at a lookup tool and did little where they only said "ask first" or
+"finish first".
+
+So those rules are not sentences here. Each one is a refusal inside a tool the
+agent already has to use, and the refusal says what to do instead. The agent
+cannot forget a rule it runs into.
+
+## The four checks
+
+All four live in one file, `ops/agent/receipts.py`, and are called by the two
+tools every write and every reply already go through. They are on whenever the
+runner sets `TICKET` and `AGENT_RECEIPTS_FILE` (the unattended runner does). A
+person at a terminal is not gated, except for the reply wording.
+
+| Check | Where it fires | Refuses when |
+|---|---|---|
+| **Ask first** | `platform-api`, before any write to an existing record | the record is not one this ticket covers |
+| **Finish first** | `tracker transition` into a status in `DONE_STATUSES` | something the ticket owes is not written; a record the run created is still a draft; the client has not been told; the reply asks a question |
+| **Tell them first** | `tracker transition` into a status in `WAITING_STATUSES` | the run changed the platform and the client has heard nothing |
+| **Say it plainly** | `tracker comment KEY public` | over `REPLY_MAX_WORDS`; tooling words; a link the platform never handed over; a change with no link to it |
+
+A refusal exits 3 and prints, on one screen, what was refused, why, and the
+exact next command. That text is the instruction the agent acts on, so write a
+refusal the way you would brief a new hire, and never as an error code.
+
+**A ticket covers** the records it names (its text and the requester's
+comments), the records the run created, and whatever the client's own lookups
+say go with them. Once the requester has replied to a question the agent asked
+in public, the next run may write what they agreed to.
+
+## The receipts
+
+`platform-api` appends one line per call to the receipts file: what it wrote
+(record, fields) and every link the platform returned. The checks read only
+that file and the ticket. They never trust what the agent says it did. The
+agent cannot edit it: nothing on its allow list can write a file, and the
+runner starts each ticket with an empty one.
+
+## The client's half: lookups that feed the checks
+
+The framework cannot know that a weekly series has a second page, or that one
+kind of request always needs a person. Your wiki does. A fork turns that
+knowledge into **lookups**: small scripts of the client's own that work out an
+answer and tell the checks, with three verbs the agent itself cannot call (they
+are not in `bin/`, so they are not on its allow list):
+
+```bash
+python3 ops/agent/receipts.py grant ID "why"               # this record goes with the ticket too
+python3 ops/agent/receipts.py owe   ID FIELD VALUE "why"   # ...and this write must land before it closes
+python3 ops/agent/receipts.py hold  "why"                  # a person decides this one: no write, no close
+```
+
+`VALUE` is an exact value, `~regex`, or `*` for any value.
+
+There are two places a lookup runs:
+
+1. **The scope hook, `ops/queue/scope KEY`.** If it exists, the checks run it
+   once per ticket, before the first write or close, whether or not the agent
+   remembered to look anything up. Put here everything that can be worked out
+   from the ticket and the platform alone. This is the strong form: the rule
+   holds even on a run where the agent skipped the skill.
+2. **A lookup the agent calls from `bin/`**, for the cases that need the
+   agent's own reading (for example, whether an attachment is meant for one
+   record or for a whole series). It prints what it found and the exact next
+   command, and grants only on the answer the agent gave it.
+
+`triage` already calls `hold` for a ticket it routes as never autonomous.
+
+### Rules for a lookup
+
+- **Grant narrowly.** Grant the one record the rule names. A lookup that
+  grants everything it lists has removed the check.
+- **Owe only what is not already true.** Read the platform first. A ticket
+  resumed after the client's answer has usually done its first write already.
+- **Do the comparison in the tool.** Which date is next, which record is the
+  parent, whether a time is inside the window: models get these backwards.
+  Print the conclusion and the command, never the raw table and a rule.
+- **Say when the answer is "leave it alone".** That line is what stops the
+  agent from going to look for another way.
+- **Have the write tool hand back the link.** The reply check allows only
+  links the platform returned in this run, so a write that returns the record's
+  link makes the right link the easy one.
+
+## Deriving the lookups from a wiki
+
+`.claude/skills/build-checks/SKILL.md` is the procedure. It reads the wiki, the
+incident log and the completed tickets, lists every rule a run has broken or
+could break, and sorts each into one of four shapes: a record that goes with
+another (`grant`), a write that must also happen (`owe`), a request a person
+decides (`hold`), or a word a client should never read (`REPLY_TOOLING_WORDS`).
+Run it when you fork, and again whenever an incident teaches a new rule.
+
+## Settings
+
+All in `ops/agent/config.sh`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `DONE_STATUSES` | `Done,Resolved,Closed` | statuses that claim the work is finished |
+| `WAITING_STATUSES` | `$HOLDING_STATUS` | statuses that leave the ticket waiting on someone |
+| `REPLY_MAX_WORDS` | `150` | word limit for a public reply, links not counted |
+| `REPLY_TOOLING_WORDS` | empty | a regex of this platform's own jargon, added to the built-in list |
+| `ASK_FIRST_HINT` | empty | one line shown with an ask-first refusal: the lookup to try before asking |
+
+## What a check cannot do
+
+- **It cannot make the agent ask about a record it never touches.** Ask-first
+  fires on a write. An agent that leaves a related page alone and closes the
+  ticket has passed every check. If the wiki says a second record always needs
+  a decision, write that as a lookup that owes a question, or accept the gap.
+- **A check that is too strict turns a correct write into a question.** A
+  record the ticket really did cover, but no lookup granted, comes back as
+  "ask the client". That is the safe direction, and it still costs the client a
+  round trip. Every refusal you add needs the case that proves it fires and the
+  case that proves it stays quiet.
+- **Record ids are matched as whole tokens in the ticket's text.** A two- or
+  three-character id can collide with a number in the prose.
+- **The link check needs links.** If your platform's replies carry no link
+  field, either add one in your write tool or set the check aside.
+
+## Proving a check earns its place
+
+Run the benchmark twice, with and without the check, on the same tickets and at
+least three rounds each, and on two models if you can: one small, one frontier.
+Keep a check only if it moves matches up without moving a previously correct
+ticket into "asked when it should have acted". A check both models benefit from
+is a real rule. A check only the small model needs is usually a missing lookup.

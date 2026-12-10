@@ -179,3 +179,18 @@ one script that can only append to one file. `ops/agent/progress.sh` is that
 script, and it answers with the clock every time, because the agent logs right
 after a write — exactly when it should be deciding whether to start the next
 thing.
+
+## 15. A rule the agent must follow every time is a refusal, not a sentence
+
+"Ask before touching a page the ticket does not name" was in the skill, in
+bold, and a small model and a frontier model both skipped it on the same
+tickets. A sentence is followed most of the time. If "most of the time" is not
+good enough, move the rule into the tool the agent has to use anyway, and make
+the tool refuse with exit 3 and the exact next command. `ops/agent/receipts.py`
+holds the four that every client needs (which record, when to close, when to
+park, what a reply may say); a fork feeds them from its own lookups.
+[CHECKS.md](CHECKS.md) is the pattern and its limits.
+
+A refusal has three parts, in this order: what was refused, the reason in the
+client's terms, and the command to run instead. One that only says "denied"
+sends the agent looking for another way in.
