@@ -10,9 +10,9 @@
 #   api.sh POST /v1/records/123 '{"status":"draft"}'       # JSON in one argument
 #                                       (an apostrophe inside it is '\'')
 #   api.sh POST /v1/records/123 title="Anna's gala"        # or text fields
-#   api.sh POST /v1/records/123 body=- <<'EOF'             # or one long text field
-#   <p>Long text, any quotes.</p>                          # from stdin
-#   EOF
+#   api.sh POST /v1/records/123 summary=- <<'EOF'          # or one long text field
+#   Long text, any quotes.                                 # from stdin: the text of
+#   EOF                                                    # `summary`, nothing else
 #
 # NOT a JSON heredoc. Claude Code refuses any command whose heredoc holds a brace
 # and a quote ("Contains brace with quote character"), before this script ever
@@ -43,7 +43,7 @@ usage () {
   echo "  read:          api.sh GET /v1/records/123" >&2
   echo "  narrow fields: api.sh GET '/v1/records/123?_fields=id,title'" >&2
   echo "  write:         api.sh POST /v1/records/123 '{\"title\": \"Anna'\\''s\"}'   (write ' as '\\'')" >&2
-  echo "  long text:     api.sh POST /v1/records/123 body=- <<'EOF' … EOF" >&2
+  echo "  long text:     api.sh POST /v1/records/123 FIELD=- <<'EOF' … EOF   (FIELD is the platform's own name for it; stdin is only its text)" >&2
 }
 
 # Not ${2:?...}: bash prefixes that with "line NN: 2:", which reads like an
@@ -93,6 +93,13 @@ case "$(printf %s "$METHOD" | tr '[:lower:]' '[:upper:]')" in
              [ ! -t 0 ] || { echo "$key=- needs its text on stdin" >&2; exit 2; }
              STDIN_FIELD="$key"; val="$(cat)"
              [ -n "$val" ] || { echo "$key=- with nothing on stdin — refusing" >&2; exit 2; }
+             # An agent read `body=-` as "the request body is on stdin" and
+             # published `content=<p>…` as the text of a field named body.
+             if [ "$key" = FIELD ] || [[ "$val" =~ ^[[:space:]]*(\{|[A-Za-z_][A-Za-z0-9_]*=) ]]; then
+               echo "$key=- means: stdin is the TEXT of the field \"$key\", not the request body." >&2
+               echo "For a field called content, say content=- and put only its text on stdin." >&2
+               exit 2
+             fi
            fi
            BODY="$(jq -c --arg k "$key" --arg v "$val" '.[$k] = $v' <<<"$BODY")"
          # A bare number or string is valid JSON and would merge as nonsense: objects only.

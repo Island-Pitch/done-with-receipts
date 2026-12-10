@@ -148,7 +148,7 @@ def selftest():
         "platform-api GET '/v1/records?search=a&per_page=5'",
         "platform-api PATCH /v1/x '{\"price\": \"$5 (or $6)\"}'",
         "platform-api PATCH /v1/x '{\"t\": \"<p>Anna'\\''s $5 night</p>\"}'",
-        "platform-api PATCH /v1/x title=\"Anna's gala\" body=- <<'EOF'\n<p>$5 {x}</p>\nEOF",
+        "platform-api PATCH /v1/x title=\"Anna's gala\" summary=- <<'EOF'\n<p>$5 {x}</p>\nEOF",
     ]
     for c in bad:
         assert verdict("Bash", {"command": c}), f"should refuse: {c!r}"

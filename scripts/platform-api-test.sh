@@ -39,6 +39,9 @@ refuses POST /x '{}' </dev/null
 refuses POST /x </dev/null
 refuses POST /x b=- </dev/null
 refuses POST /x a=- b=- <<<text
+refuses POST /x FIELD=- <<<text
+refuses POST /x body=- <<<'{"content": "x"}'
+refuses POST /x body=- <<<'content=<p>x</p>'
 refuses GET /x a=1 </dev/null
 refuses DELETE /x 123 </dev/null
 refuses get-post 123 </dev/null

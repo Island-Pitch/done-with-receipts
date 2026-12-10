@@ -85,8 +85,10 @@ live since <date>, nothing changed", with the evidence.
    platform-api PATCH /v1/records/48213 '{"title": "Anna'\''s \"Big\" Gala"}'
    ```
 
-   Long text with no `{` in it can instead be one field on stdin:
-   `body=- <<'EOF2'`. Never put `{` and a quote in a heredoc: Claude Code refuses it.
+   Long text with no `{` in it can instead come on stdin, as `FIELD=- <<'EOF2'`.
+   FIELD is the platform's own name for that field, as a GET shows it, and stdin
+   is only its text: no JSON, no second `name=`. Never put `{` and a quote in a
+   heredoc: Claude Code refuses it.
 
 3. **Re-read it.** The write's response is not the proof; a fresh GET is:
 
