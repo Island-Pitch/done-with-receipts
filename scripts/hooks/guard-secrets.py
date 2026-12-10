@@ -146,6 +146,9 @@ def selftest():
         "tracker comments X-1 | triage X-1",
         "preflight", "progress --clock", "knowledge status",
         "platform-api GET '/v1/records?search=a&per_page=5'",
+        "platform-api PATCH /v1/x '{\"price\": \"$5 (or $6)\"}'",
+        "platform-api PATCH /v1/x '{\"t\": \"<p>Anna'\\''s $5 night</p>\"}'",
+        "platform-api PATCH /v1/x title=\"Anna's gala\" body=- <<'EOF'\n<p>$5 {x}</p>\nEOF",
     ]
     for c in bad:
         assert verdict("Bash", {"command": c}), f"should refuse: {c!r}"
@@ -172,5 +175,7 @@ if __name__ == "__main__":
     why = verdict(ev.get("tool_name", ""), ev.get("tool_input") or {})
     if why:
         print(f"Refused: this call {why}. The tools in bin/ load their own "
-              "credentials; bodies go in a quoted heredoc (<<'EOF').", file=sys.stderr)
+              "credentials; text bodies go in a quoted heredoc (<<'EOF'), and JSON "
+              "for platform-api in one single-quoted argument, with each ' inside it "
+              "written '\\''.", file=sys.stderr)
         sys.exit(2)

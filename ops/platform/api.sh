@@ -7,12 +7,21 @@
 # Usage:
 #   api.sh GET  /v1/records/123
 #   api.sh GET  "/v1/records?search=foo&per_page=5&_fields=id,title"
-#   api.sh POST /v1/records/123 <<'EOF'                    # a body comes on
-#   {"status":"draft"}                                     # stdin, never as an
-#   EOF                                                    # argument or a path
+#   api.sh POST /v1/records/123 '{"status":"draft"}'       # JSON in one argument
+#                                       (an apostrophe inside it is '\'')
+#   api.sh POST /v1/records/123 title="Anna's gala"        # or text fields
+#   api.sh POST /v1/records/123 body=- <<'EOF'             # or one long text field
+#   <p>Long text, any quotes.</p>                          # from stdin
+#   EOF
 #
-# Stdin only, because a body that may be a PATH is a file reader: `api.sh POST
-# /x /proc/self/environ` sent this process's environment to the API.
+# NOT a JSON heredoc. Claude Code refuses any command whose heredoc holds a brace
+# and a quote ("Contains brace with quote character"), before this script ever
+# runs, so under -p an agent told to write that way can never write anything.
+# (JSON on stdin still works for everything else: scripts, pipes, other harnesses.)
+#
+# A body is never a PATH, because that is a file reader: `api.sh POST /x
+# /proc/self/environ` sent this process's environment to the API. An argument is
+# JSON or field=text, taken literally, and anything else is refused.
 #
 # Env: PLATFORM_BASE, PLATFORM_USER, PLATFORM_TOKEN (from .env or the runner).
 #
@@ -30,10 +39,11 @@ BASE="${PLATFORM_BASE:?no PLATFORM_BASE — set it in .env or the environment}"
 USER_="${PLATFORM_USER:?no PLATFORM_USER}"
 
 usage () {
-  echo "usage: api.sh METHOD PATH   (a write's body on stdin)" >&2
+  echo "usage: api.sh METHOD PATH [JSON | field=text ... | field=-]" >&2
   echo "  read:          api.sh GET /v1/records/123" >&2
   echo "  narrow fields: api.sh GET '/v1/records/123?_fields=id,title'" >&2
-  echo "  write:         api.sh POST /v1/records/123 <<'EOF' … EOF" >&2
+  echo "  write:         api.sh POST /v1/records/123 '{\"title\": \"Anna'\\''s\"}'   (write ' as '\\'')" >&2
+  echo "  long text:     api.sh POST /v1/records/123 body=- <<'EOF' … EOF" >&2
 }
 
 # Not ${2:?...}: bash prefixes that with "line NN: 2:", which reads like an
@@ -66,17 +76,39 @@ case "$RPATH" in
      usage; exit 2 ;;
 esac
 
-if [ $# -gt 2 ]; then
-  echo "api.sh takes METHOD and PATH only, got a third argument: $3" >&2
-  echo "A body comes on stdin. An id belongs in the path: api.sh $METHOD ${RPATH%/}/$3" >&2
-  exit 2
-fi
+shift 2
 BODY=""
 case "$(printf %s "$METHOD" | tr '[:lower:]' '[:upper:]')" in
-  GET|HEAD|DELETE|OPTIONS) ;;
-  *) if [ -t 0 ]; then echo "$METHOD needs a body on stdin" >&2; usage; exit 2; fi
+  GET|HEAD|DELETE|OPTIONS)
+     if [ $# -gt 0 ]; then
+       echo "$METHOD takes a path only, got: $1 (an id belongs in the path)" >&2; exit 2
+     fi ;;
+  *) if [ $# -gt 0 ]; then
+       BODY='{}'; STDIN_FIELD=""
+       for arg in "$@"; do
+         if [[ "$arg" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+           key="${arg%%=*}"; val="${arg#*=}"
+           if [ "$val" = - ]; then
+             [ -z "$STDIN_FIELD" ] || { echo "only one field can come from stdin: $STDIN_FIELD or $key" >&2; exit 2; }
+             [ ! -t 0 ] || { echo "$key=- needs its text on stdin" >&2; exit 2; }
+             STDIN_FIELD="$key"; val="$(cat)"
+             [ -n "$val" ] || { echo "$key=- with nothing on stdin — refusing" >&2; exit 2; }
+           fi
+           BODY="$(jq -c --arg k "$key" --arg v "$val" '.[$k] = $v' <<<"$BODY")"
+         # A bare number or string is valid JSON and would merge as nonsense: objects only.
+         elif jq -es 'length == 1 and (.[0] | type == "object")' <<<"$arg" >/dev/null 2>&1; then
+           BODY="$(jq -cs '.[0] + .[1]' <<<"$BODY $arg")"
+         else
+           echo "not a JSON object or field=text: $arg" >&2
+           echo "An id belongs in the path. A body is never a file path." >&2
+           usage; exit 2
+         fi
+       done
+     else
+     if [ -t 0 ]; then echo "$METHOD needs a body on stdin" >&2; usage; exit 2; fi
      BODY="$(cat)"
-     [ -n "$BODY" ] || { echo "$METHOD with an empty body — refusing" >&2; exit 2; } ;;
+     fi
+     case "$BODY" in ''|'{}') echo "$METHOD with an empty body — refusing" >&2; usage; exit 2 ;; esac ;;
 esac
 
 # `.env` first; an interactive credential store is OPERATOR-PRESENT ONLY and is
@@ -98,4 +130,12 @@ args=(-s -w '\nHTTP %{http_code}\n' -u "${USER_}:${TOKEN}" -X "$METHOD")
 OUT="$(curl "${args[@]}" "${BASE}${RPATH}" <<<"$BODY")" || true
 printf '%s\n' "$OUT"
 CODE="${OUT##*HTTP }"
+# Many APIs answer 200 and silently drop a field they do not know, so a write to
+# a misremembered name looks landed. Say which field the reply does not show.
+case "$CODE:$RPATH" in
+  *_fields=*) ;;      # a narrowed reply proves nothing
+  2*) [ -z "$BODY" ] || MISSING="$(jq -rn --argjson sent "$BODY" --argjson got "${OUT%HTTP *}" \
+        '[$sent | keys[]] - [$got | keys[]] | join(", ")' 2>/dev/null)" || true
+      [ -z "${MISSING:-}" ] || echo "WARNING: the reply shows no such field: $MISSING. It may not exist; re-read the record before calling this done." >&2 ;;
+esac
 case "$CODE" in [123][0-9][0-9]) exit 0 ;; *) exit 1 ;; esac
