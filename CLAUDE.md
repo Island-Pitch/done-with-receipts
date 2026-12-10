@@ -94,7 +94,7 @@ See SECURITY.md.
 the `.env`-powered channels in this order and never block on an interactive
 credential store:
 
-1. **REST** — `platform-api METHOD PATH` (a write's body on stdin). Covers most content work.
+1. **REST** — `platform-api METHOD PATH '{"field": …}'`. Covers most content work.
 2. **Shell tier** — for what REST cannot touch. Autonomous only if the key is on
    disk; otherwise it is operator-present.
 3. **CI** — code via branch → PR **and stop there** (see the gate above).

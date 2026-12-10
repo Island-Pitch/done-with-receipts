@@ -16,7 +16,7 @@ export
 .PHONY: help preflight preflight-json triage-test guard-test tracker-test demo demo-gif agent-build agent-smoke \
         agent-selftest agent-run agent-sweep agent-deploy agent-rollback \
         agent-logs wiki-verify wiki-sync wiki-sync-dry check-whitelabel test \
-        progress-test
+        progress-test platform-test
 
 help: ## Show this help
 	@grep -hE '^[a-z0-9-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -44,6 +44,9 @@ demo-gif: ## Re-render docs/demo.gif from the real `make demo` output (needs Pil
 
 guard-test: ## Self-test the agent's guard hook against its attack cases
 	@scripts/hooks/guard-secrets.py --selftest
+
+platform-test: ## What platform-api sends and refuses, against a stub curl
+	@scripts/platform-api-test.sh
 
 tracker-test: ## The tracker contract's conformance test, on the files AND Jira adapters
 	@scripts/tracker-conformance.sh
@@ -102,5 +105,5 @@ wiki-sync-dry: ## Preview what wiki-sync would write
 check-whitelabel: ## Fail if a client identifier has leaked into this repo
 	@scripts/check-whitelabel.sh
 
-test: triage-test progress-test guard-test tracker-test wiki-verify check-whitelabel ## Everything that runs without credentials
+test: triage-test progress-test guard-test platform-test tracker-test wiki-verify check-whitelabel ## Everything that runs without credentials
 	@echo "all local checks passed"

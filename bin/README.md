@@ -11,7 +11,7 @@ writes is ever something it runs.
 | `tracker` | `ops/tracker/tracker` | every ticket read and write ([the contract](../ops/tracker/CONTRACT.md)) |
 | `triage` | `ops/queue/triage.py` | route a ticket: pipeline, triage, escalate, hands-off |
 | `preflight` | `ops/queue/preflight.sh` | which channels work right now, with a positive control |
-| `platform-api` | `ops/platform/api.sh` | the client platform's REST API; a body comes on stdin |
+| `platform-api` | `ops/platform/api.sh` | the client platform's REST API; a body is a JSON or `field=text` argument |
 | `purge` | `ops/platform/purge.sh` | purge caches and prove it landed |
 | `progress` | `ops/agent/progress.sh` | the run's clock and evidence log |
 | `knowledge` | `ops/agent/knowledge.sh` | save wiki notes and open a PR; the agent's only git |
