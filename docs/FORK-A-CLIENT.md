@@ -48,6 +48,7 @@ Everything client-specific lives in `ops/agent/config.sh` and `.env`. If
 | `AWS_REGION` · `SECRET_PREFIX` · `ECR_REPO` | your cloud names | `SECRET_PREFIX` is the only thing tying the image to a client's secrets |
 | `AGENT_IMAGE_ARCH` | the function's architecture | a Mac builds `arm64`; a mismatch dies at INIT saying only "Runtime exited" |
 | `AGENT_GITHUB_REPO` · `GITHUB_ORG` · `GITHUB_REVIEW_TEAM` | this new repo | leave blank to disable the agent's own PRs |
+| `AGENT_MODEL` · `AGENT_HARNESS` · `AGENT_BASE_URL` | which agent does the work | start with the defaults; [measure](BENCHMARK.md) before changing them |
 | `SHELL_TIER_HOST` | the shell host, or **empty** | empty is a supported configuration, not a gap — the agent runs REST-only and says so |
 | `PLATFORM_PROBE_PATH` | a cheap authenticated endpoint | must 200 only when auth works. A path that 200s anonymously makes the preflight useless |
 
@@ -161,6 +162,10 @@ make agent-run TICKET=<KEY>     # one ticket, by hand, while you read the log
 Read the whole log, not the result line. Check the ticket by hand afterwards:
 the comment visibility, the status, the actual change on the platform. Then and
 only then turn on the webhook, the scheduled tick and the sweep.
+
+Each ticket you watch is a benchmark case: `ops/bench/bench.py --capture <KEY>`
+([BENCHMARK.md](BENCHMARK.md)). A dozen of them is what later tells you whether
+a cheaper model can have the job.
 
 CI auto-deploy is gated on the `AWS_DEPLOY_ROLE_ARN` repository variable
 existing, so `deploy-agent-lambda` stays dormant until step 8 — a fresh fork

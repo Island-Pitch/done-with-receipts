@@ -10,6 +10,7 @@ planning/
 
 # Point-in-time content dumps
 ops/platform/backups/
+ops/bench/results.jsonl
 
 # Per-fork client deny list for scripts/check-whitelabel.sh — naming the client
 # in a tracked file would be the leak it is meant to catch.

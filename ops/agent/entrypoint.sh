@@ -177,7 +177,15 @@ fi
 # trivial model call.
 MODEL="${MODEL:-claude-opus-5}"
 AUTH=
-if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+if [ -n "${AGENT_BASE_URL:-}" ]; then
+  # Our own model server: no Claude credential is needed, and none may reach it.
+  unset ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN
+  "$ROOT/ops/agent/launch.sh" --check || {
+    echo "::error:: the model server failed preflight; no ticket was touched" >&2
+    exit 1
+  }
+  AUTH=local
+elif [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
   if env -u ANTHROPIC_API_KEY timeout 60 \
        claude -p 'reply with the single word: ok' --model "$MODEL" >/dev/null 2>&1; then
     unset ANTHROPIC_API_KEY
@@ -212,14 +220,7 @@ if [ "${AGENT_AUTH_ONLY:-0}" = "1" ]; then
 fi
 
 # ── Run ───────────────────────────────────────────────────────────────────────
-# Default permission mode, NOT acceptEdits: acceptEdits approves any edit in the
-# working directory, which outranks a narrow allow list. Under -p a call that
-# is not allowed is refused, because nobody is there to answer the prompt. The
-# allow list in claude-settings.json is the whole of what the agent can do.
-#
-# stream-json, not the default text output: text mode printed nothing until the
-# agent finished, so a run killed at the ceiling left an empty log, and no mode
-# recorded tokens. See ops/agent/stream-log.py.
+# Which harness, model and server: ops/agent/launch.sh, shared with the benchmark.
 #
 # NOT `exec`, because there is a pipe. The exit code that matters is the AGENT's,
 # never the logger's: PIPESTATUS[0]. timeout(1) still reaches the agent, because
@@ -236,11 +237,7 @@ export PATH
 STREAM_LOG="${AGENT_STREAM_LOG:-$ROOT/ops/agent/stream-log.py}"
 cd "${AGENT_REPO_DIR:-$ROOT}"
 set +e
-claude -p "/ticket-queue ${TICKET}" \
-  --settings "$ROOT/ops/agent/claude-settings.json" \
-  --setting-sources project \
-  --model "$MODEL" \
-  --output-format stream-json --verbose \
+"$ROOT/ops/agent/launch.sh" "/ticket-queue ${TICKET}" \
   | python3 "$STREAM_LOG"
 RC=${PIPESTATUS[0]}
 exit "$RC"
