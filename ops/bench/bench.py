@@ -89,7 +89,9 @@ def platform(records, method, path, body):
     if not rid:
         rid = str(900001 + len(records))
         records[rid] = {"status": "draft"}
-    records[rid].update({k: v for k, v in data.items() if k != "id"})
+    # Like many real APIs: 200, and a field it does not know is dropped without a word.
+    known = {k for r in records.values() for k in r}
+    records[rid].update({k: v for k, v in data.items() if k in known})
     return 200, show(rid)
 
 
@@ -529,6 +531,7 @@ def selftest():
     check("find by date", get("/v1/records?starts_on=2026-07-18&_fields=id"), (200, [{"id": 7}]))
     check("an unknown filter is refused", get("/v1/records?starts=2026")[0], 400)
     check("a bad body is refused", platform(r, "PATCH", "/v1/records/7", b"title=x")[0], 400)
+    check("an unknown field is dropped", platform(r, "PATCH", "/v1/records/7", b'{"titel": "x"}')[1], {"id": 7, **r["7"]})
     check("a write lands", platform(r, "PATCH", "/v1/records/7", b'{"title": "New"}')[1]["title"], "New")
     check("a loop", looping(["x"] * LOOP), True)
     check("not a loop", looping(["x"] * (LOOP - 1) + ["y"]), False)
