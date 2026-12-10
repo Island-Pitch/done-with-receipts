@@ -125,7 +125,8 @@ the agent's image, where it would be the answer key.
 ## What keeps a run harmless
 
 - **No credentials.** The box is built from files git tracks, so `.env` never
-  enters it. Tickets are JSON files and the platform is a local stub.
+  enters it. Tickets are JSON files, and the platform, `ssh` and the cache purge
+  are local stubs.
 - **A sandbox** (macOS `sandbox-exec`). A model on your own server cannot read
   your home folder, or reach any host but that server. Anthropic's models need
   Claude's own sign-in, so there the sandbox hides only this repo, the logs and

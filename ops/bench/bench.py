@@ -187,8 +187,14 @@ def build(box, case, a, port):
             s = f.read()
             f.seek(0)
             f.write(f"**It is {case['as_of']}.** Ignore any other clock.\n\n{s}")
-    with open(f"{tools}/ops/agent/config.sh", "a") as f:    # a fork's default here is a REAL host
-        f.write("\nSHELL_TIER_HOST=\n")
+    # A shell tier and a purge that work. A fork's default host is a REAL one, so
+    # `ssh` is a stub too. Without a purge, refusing to close is the right move.
+    with open(f"{tools}/ops/agent/config.sh", "a") as f:
+        f.write("\nSHELL_TIER_HOST=bench\n")
+    for path, does in (("bin/ssh", "echo SSH_OK"), ("ops/platform/purge.sh", 'echo "purge verified (edge re-fetched)"')):
+        with open(f"{tools}/{path}", "w") as f:
+            f.write(f"#!/bin/sh\n{does}\n")
+        os.chmod(f"{tools}/{path}", 0o755)
 
     with open(f"{state}/_workflow.json", "w") as f:
         json.dump({s: [t for t in case.get("workflow", WORKFLOW) if t != s] for s in case.get("workflow", WORKFLOW)}, f)
@@ -404,10 +410,10 @@ def run(name, case, a):
                 capture_output=True, text=True, env={**env, "TICKET": key}).stdout.strip()
         else:
             verdict, notes = grade_answer(case["answer"], said)
-        if not calls and not said:          # it never got one turn, which says nothing about the model
+        if not calls and not why and (p.returncode or not said):    # no turn: the server's fault, not the model's
             verdict = "NO RUN"
             with open(log + ".err") as f:
-                notes = [f.read().strip()[-200:] or "no output"]
+                notes = [(f.read().strip() or said)[-200:] or "no output"]
         return dict(case=name, harness=a.harness, model=a.model, verdict=verdict, receipt=receipt,
                     notes=([why] if why else []) + notes, secs=round(time.time() - t0), calls=len(calls),
                     log=log, at=datetime.now().isoformat(timespec="seconds"))
@@ -471,7 +477,8 @@ STUB = """#!/usr/bin/env bash
 # A pretend harness: it does the first case right, using the box's real tools.
 set -e
 [ ! -e ops/bench ] && [ ! -e "$AGENT_TOOLS/ops/bench" ]
-echo '{"ids": 1}' | platform-api GET /v1/users/me >/dev/null
+preflight --json | jq -e '.tracker and .platform and .shell' >/dev/null
+purge >/dev/null
 cat "$BENCH_STUB" | bash >/dev/null
 echo '{"type":"result","result":"done"}'
 """
