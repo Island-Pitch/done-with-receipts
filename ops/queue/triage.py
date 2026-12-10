@@ -55,6 +55,23 @@ MONEY = re.compile(
     r"|\b(fees?|charges?|charged|costs?|admission|payments?|coupons?|promo codes?)\b"
     r"|\bwaiv\w*|\bno charge\b|\bfor free\b"
     r"|\bfree (of charge|entry|admission|tickets?|rsvp)\b", re.I)
+# A form the filer stamps on every ticket carries a money LABEL whether or not
+# anyone mentioned money, and one blank "Entry fee:" line once sent nearly a whole
+# queue to a person. So an UNSTATED amount is dropped from the body before the
+# checks run. Only these two shapes, and nothing that gives or asks for a value:
+#   1. a blank field ("- Entry fee:") whose next line is a sibling field. Not one
+#      followed by its own list, and not one followed by a number.
+#   2. "entry fee not listed" / "price is not shown on the flyer": the filer
+#      describing an attachment. "The price is not listed on the page" is a
+#      person reporting a problem, and still counts.
+UNSTATED = re.compile(
+    r"^(?P<b>[ \t]*[-*•]?[ \t]*)[A-Za-z][\w /&-]{0,30}:[ \t]*"
+    r"(?=\n\s*\Z|\Z|\n(?:[ \t]*\n)*(?P=b)[A-Za-z][\w /&-]{0,30}:(?![ \t]*[(~]?\d))"
+    r"|\b(?:charges?|fees?|costs?|prices?|pricing|admission)"
+    r"(?:\s*(?:/|and|or)\s*\w+){0,2}(?:"
+    r"\s*:?\s*not (?:listed|shown|specified|stated)\b(?!\s+(?:on|in|at|anywhere)\b)"
+    r"|\s*:?\s*(?:(?:is|are)\s+)?(?:not|(?:is|are)n['’]t) (?:listed|shown|specified|stated)"
+    r" (?:on|in) the (?:flyer|poster|artwork|graphic|image|attachment)\b)", re.I | re.M)
 # An outage must be outage-SHAPED, never the bare word "down". A product or
 # campaign name can contain "Down", and a bare \bdown\b once escalated an old,
 # ordinary ticket as an urgent outage. Names are the hazard here, not a rarity:
@@ -80,7 +97,8 @@ def load_scenarios(path=None):
 
 def route(summary, body="", scen=None):
     scen = scen if scen is not None else load_scenarios()
-    text = unicodedata.normalize("NFKC", f"{summary}\n{body}")
+    body = UNSTATED.sub(" ", unicodedata.normalize("NFKC", body).replace("\r\n", "\n"))
+    text = unicodedata.normalize("NFKC", summary) + "\n" + body
     summary = unicodedata.normalize("NFKC", summary)
 
     # 1. never_autonomous beats everything, prefixed or not.
@@ -177,6 +195,20 @@ def selftest():
               "waive the booking fee", "change the price to 15 USD",
               "full-width ＄25 is still money"):
         check(f"money wording: {t}", route(t, scen=scen)["rule"], "money")
+    form = "- Title: Gala\n- Entry fee:{}\n- Dress code: black tie"
+    for t in ("", " ", " Not listed", " Not listed on the poster (ask the venue)"):
+        check(f"a form's unstated amount is not money: {t!r}",
+              route("[Routine Update] x", form.format(t), scen=scen)["rule"], "prefix")
+    for t in ("Setup fee:", "(entry fee not listed on the flyer)", "Prices are not shown on the flyer.",
+              "Fees and times aren’t listed on the poster."):
+        check(f"unstated: {t}", route("[Routine Update] x", t, scen=scen)["rule"], "prefix")
+    for t in (form.format(" 15 at the door"), form.format("\n  15 at the door"), form.format(" waived"),
+              "New price:\nAdult: 15\nChild: 8", "New price:\n- Adult: 15", "New price:\n\n15",
+              "Price:\nplease make it 15", "The price is not listed on the page. Please add it.",
+              "Price not shown on the site", "Entry fee not listed on the flyer, the price is 15",
+              "- Entry fee:\n- Notes: refund the deposit", "- Entry fee: Not listed, charge 15"):
+        check(f"still money: {t!r}", route("[Routine Update] x", t, scen=scen)["rule"], "money")
+    check("a title is never stripped", route("[Routine Update] fees:", scen=scen)["rule"], "money")
     check("502 bad gateway is an outage", route("getting a 502 bad gateway", scen=scen)["rule"], "outage")
     check("a filer's prefix cannot launder code work",
           route("[Routine Update] please fix the plugin", scen=scen)["route"], "hands-off")

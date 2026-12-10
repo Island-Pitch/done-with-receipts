@@ -188,7 +188,9 @@ the count in your first internal comment. Seven asks in one ticket, worked as
    EOF
    ```
    Always a **quoted** heredoc (`<<'EOF'`): the guard refuses `$`, backticks and
-   redirects anywhere else in a command.
+   redirects anywhere else in a command. Text only: Claude Code refuses a heredoc
+   holding both `{` and a quote, so JSON goes to `platform-api` as an argument
+   (`routine-update` § the write) and never into a comment.
 7. **Transition** by status NAME (`tracker transition DESK-123 "Done"`), never by id. An
    illegal move is a stop-and-report, not a prompt to try another id.
 

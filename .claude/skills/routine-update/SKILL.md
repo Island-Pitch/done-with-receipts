@@ -72,13 +72,23 @@ live since <date>, nothing changed", with the evidence.
    EOF2
    ```
 
-2. **Write only the field the ask names**, with the body on stdin:
+2. **Write only the field the ask names**, as one single-quoted JSON argument:
 
    ```bash
-   platform-api PATCH /v1/records/48213 <<'EOF2'
-   {"image_id": 1177}
-   EOF2
+   platform-api PATCH /v1/records/48213 '{"image_id": 1177}'
    ```
+
+   Inside it, write every apostrophe as `'\''`, or it ends the shell quote
+   (`\u0027` does not work: it arrives as a plain apostrophe):
+
+   ```bash
+   platform-api PATCH /v1/records/48213 '{"title": "Anna'\''s \"Big\" Gala"}'
+   ```
+
+   Long text with no `{` in it can instead come on stdin, as `FIELD=- <<'EOF2'`.
+   FIELD is the platform's own name for that field, as a GET shows it, and stdin
+   is only its text: no JSON, no second `name=`. Never put `{` and a quote in a
+   heredoc: Claude Code refuses it.
 
 3. **Re-read it.** The write's response is not the proof; a fresh GET is:
 
