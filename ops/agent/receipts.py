@@ -147,6 +147,16 @@ def may_write(method, path):
   and stop. When they answer, the next run may write it.""")
 
 
+def drafts(rs):
+    """Records this run created that nobody but the crew can see yet."""
+    out = set()
+    for m in (r for r in rs if r.get("did") == "made"):
+        last = [w["body"][DRAFT[0]] for w in rs if w.get("did") in ("wrote", "made") and w["id"] == m["id"] and DRAFT[0] in w["body"]]
+        if last and str(last[-1]) == DRAFT[1]:
+            out.add(m["id"])
+    return out
+
+
 def may_say(key):
     body = sys.stdin.read()
     words = len(URL.sub("", body).split())
@@ -167,8 +177,10 @@ def may_say(key):
     odd = [u for u in links if u not in seen]
     if odd:
         refuse(f"""a link is copied, never composed. Neither the platform nor the ticket gave you: {' '.join(odd)}
-  Read the record (platform-api GET, with its link field) and paste the link it returns.""")
-    if any(r.get("did") in ("wrote", "made") for r in rs) and not links and "?" not in body:
+  Read the record (platform-api GET, with its link field) and paste the link it returns.
+  A draft has no link a client can open: describe it, and ask for their yes.""")
+    live = {r["id"] for r in rs if r.get("did") in ("wrote", "made")} - drafts(rs)
+    if live and not links and "?" not in body:
         refuse("""say where. You changed a record and the reply has no link to it, so the client has to go looking.
   Read the record (platform-api GET, with its link field) and include the link it returns.""")
 
@@ -191,10 +203,8 @@ def may_close(key):
         refuse("finish first. Still to do before this ticket can close:\n" + "\n".join(
             f"  - record {o['id']}: {o['field']} = {o['value'].lstrip('~')}   ({o['why']})" for o in owed)
             + f"\n  Do them, or if one should not be done, say why in an internal comment and hand the ticket back: tracker transition {key} \"{HOLD}\"")
-    for m in (r for r in rs if r.get("did") == "made"):
-        last = [w["body"][DRAFT[0]] for w in wrote if w["id"] == m["id"] and DRAFT[0] in w["body"]]
-        if last and str(last[-1]) == DRAFT[1]:
-            refuse(f"""finish first. Record {m['id']}, which you created, is still a {DRAFT[1]}: nobody can see it.
+    for i in sorted(drafts(rs)):
+        refuse(f"""finish first. Record {i}, which you created, is still a {DRAFT[1]}: nobody can see it.
   Work that is waiting for someone's yes is not done. Say what you need in a public comment (a question), then:
     tracker transition {key} "{HOLD}" """)
     _, cs, bot = ticket(key)
@@ -202,10 +212,6 @@ def may_close(key):
     if not pub or pub[-1]["author"] != bot:
         refuse(f"""finish first. The client has not been told: the last public word on {key} is {'theirs' if pub else 'the ticket itself'}.
   Post one public comment (what changed, with its link), then close.""")
-    if "?" in pub[-1]["body"]:
-        refuse(f"""finish first. Your reply asks the client a question, so {key} is waiting on them, not done:
-    tracker transition {key} "{HOLD}"
-  Do not post a second comment to get around this.""")
 
 
 def may_park(key):
@@ -218,18 +224,20 @@ def may_park(key):
         refuse(f"""tell them first. You changed the platform for {key} and are about to leave it waiting, and the client has heard nothing.
   Post ONE public comment: what you set up, in their words, and the one thing you need from them (a question).
   Then run this transition again.""")
+    if drafts(rs) and "?" not in pub[-1]["body"]:
+        refuse(f"""tell them first. You created a {DRAFT[1]} for {key} that waits on the client's yes, and your reply does not ask for it.
+  Post ONE public comment that describes what you set up and ends with the question. Then run this transition again.""")
 
 
 def saw(method, path, body):
     reply = sys.stdin.read()
     urls = sorted({u.replace("\\/", "/") for u in URL.findall(reply.replace("\\/", "/"))})
-    row = {"did": "read", "urls": urls}
+    row, i = {"did": "read", "urls": urls}, rid(path)
     if method.upper() not in ("GET", "HEAD", "OPTIONS"):
         try:
             sent = json.loads(body or "{}")
         except ValueError:
             sent = {}
-        i = rid(path)
         if i is None:       # a create: the reply names the new record
             try:
                 i = str(json.JSONDecoder().raw_decode(reply.lstrip())[0]["id"])
@@ -238,7 +246,9 @@ def saw(method, path, body):
             row.update(did="made", id=i, body=sent)
         else:
             row.update(did="wrote", id=i, body=sent)
-    if urls or row["did"] != "read":
+    if i in drafts(rows() + [row]):
+        row["urls"] = []    # a draft's own link is not one a client can open
+    if row["urls"] or row["did"] != "read":
         add(**row)
 
 
@@ -287,19 +297,23 @@ def selftest():
     assert not refused(may_write, "POST", "/v1/records/9001"); n += 1   # it made that one
     assert refused(may_park, "DESK-1"); n += 1                           # made a record, told nobody
     state["cs"] = [{"author": "bot", "public": True, "body": "Done: https://x.test/a/" + sign}]
-    assert not refused(may_park, "DESK-1"); n += 1                       # they were told
+    assert refused(may_park, "DESK-1"); n += 1                           # told, but the draft's yes was never asked for
+    state["cs"] = [{"author": "bot", "public": True, "body": "We set up the page. OK to publish it?" + sign}]
+    assert not refused(may_park, "DESK-1"); n += 1                       # asked
+    state["cs"] = [{"author": "bot", "public": True, "body": "Done: https://x.test/a/" + sign}]
     assert refused(may_close, "DESK-1"); n += 1                          # two writes still owed
     for path, body in (("/v1/records/5678", '{"image": 77}'), ("/v1/records/1234", '{"title": "The Gala"}')):
         sys.stdin = __import__("io").StringIO("{}\nHTTP 200")
         saw("POST", path, body)
     assert refused(may_close, "DESK-1"); n += 1                          # ...and its new record is a draft
-    assert not refused(may_say, "DESK-1", stdin="Here it is: https://x.test/new/" + sign); n += 1
-    sys.stdin = __import__("io").StringIO("{}\nHTTP 200")
+    assert refused(may_say, "DESK-1", stdin="Here it is: https://x.test/new/" + sign); n += 1   # a draft's link
+    sys.stdin = __import__("io").StringIO('{"link": "https://x.test/new/"}\nHTTP 200')
     saw("POST", "/v1/records/9001", '{"status": "live"}')
+    assert not refused(may_say, "DESK-1", stdin="Here it is: https://x.test/new/" + sign); n += 1
     assert not refused(may_close, "DESK-1"); n += 1
     assert refused(may_say, "DESK-1", stdin="All done, enjoy." + sign); n += 1   # wrote, no link
-    state["cs"] = [{"author": "bot", "public": True, "body": "Is this for every week?" + sign}]
-    assert refused(may_close, "DESK-1"); n += 1                          # an open question waits
+    state["cs"] = [{"author": "bot", "public": True, "body": "Done. Want a different title?" + sign}]
+    assert not refused(may_close, "DESK-1"); n += 1                      # an offer is not an open ticket
     assert refused(may_write, "POST", "/v1/records/4444"); n += 1
     state["cs"].append({"author": "client", "public": True, "body": "Yes, every week."})
     assert not refused(may_write, "POST", "/v1/records/4444"); n += 1   # they answered

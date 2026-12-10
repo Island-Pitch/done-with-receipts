@@ -24,9 +24,9 @@ person at a terminal is not gated, except for the reply wording.
 | Check | Where it fires | Refuses when |
 |---|---|---|
 | **Ask first** | `platform-api`, before any write to an existing record | the record is not one this ticket covers |
-| **Finish first** | `tracker transition` into a status in `DONE_STATUSES` | something the ticket owes is not written; a record the run created is still a draft; the client has not been told; the reply asks a question |
-| **Tell them first** | `tracker transition` into a status in `WAITING_STATUSES` | the run changed the platform and the client has heard nothing |
-| **Say it plainly** | `tracker comment KEY public` | over `REPLY_MAX_WORDS`; tooling words; a link the platform never handed over; a change with no link to it |
+| **Finish first** | `tracker transition` into a status in `DONE_STATUSES` | something the ticket owes is not written; a record the run created is still a draft; the client has not been told |
+| **Tell them first** | `tracker transition` into a status in `WAITING_STATUSES` | the run changed the platform and the client has heard nothing; it created a draft and the reply does not ask for the yes |
+| **Say it plainly** | `tracker comment KEY public` | over `REPLY_MAX_WORDS`; tooling words; a link the platform never handed over (a draft's own link included); a published change with no link to it |
 
 A refusal exits 3 and prints, on one screen, what was refused, why, and the
 exact next command. That text is the instruction the agent acts on, so write a
@@ -122,6 +122,13 @@ All in `ops/agent/config.sh`:
   "ask the client". That is the safe direction, and it still costs the client a
   round trip. Every refusal you add needs the case that proves it fires and the
   case that proves it stays quiet.
+- **A question mark does not mean the ticket is waiting.** The first version
+  of finish-first refused to close any ticket whose reply contained a question.
+  A frontier model ends a finished reply with an offer ("prefer the shorter
+  title? say the word"), and the rule parked a quarter of its correct runs. It
+  was removed. Whether a question blocks the work is a judgement a pattern
+  match cannot make; only the draft case, where the platform itself says the
+  work is waiting, is checked.
 - **Record ids are matched as whole tokens in the ticket's text.** A two- or
   three-character id can collide with a number in the prose.
 - **The link check needs links.** If your platform's replies carry no link
