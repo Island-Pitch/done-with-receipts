@@ -101,7 +101,9 @@ ssh_probe () {
   set -m
   ssh "$@" 2>/dev/null & local p=$!
   set +m
-  ( sleep "$lim"; kill -TERM "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null ) 2>/dev/null & local w=$!
+  # stdout too: killing $w leaves its `sleep` behind, and a sleep holding the
+  # caller's $( ) open made every PASSING probe take the full limit.
+  ( sleep "$lim"; kill -TERM "-$p" || kill -TERM "$p" ) >/dev/null 2>&1 & local w=$!
   # The brace-group redirect is not decoration: the SHELL prints
   # "Terminated: 15" when it reaps a killed background job, and that line lands
   # in the agent's tool result where it reads as an error from the probe itself.
