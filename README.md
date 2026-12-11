@@ -270,10 +270,12 @@ grep -rn 'TIER-2' .         # keep the shape, replace the parts
 
 Tier 3 is not a style preference. Published measurements put false success at
 **45–48% of all agent failures** on two τ²-bench domains and **75.8%** of
-failures among AppWorld agents that make explicit status claims, find that **checklists, reasoning models and
-"verify your writes" instructions all fail to prevent it**, and show that a
-**warning** from a check leaves ~70% of wrong answers wrong where **enforcement**
-leaves ~2%. The citations are in **[docs/PRIOR-ART.md](docs/PRIOR-ART.md)**,
+failures among AppWorld agents that make explicit status claims, find that
+**reasoning models are no protection and LLM judges cannot see it**, that a
+**checklist, a reviewer model or a judge each leaves over 70% of answers wrong**
+after a silent tool failure, and that a **warning** from a check leaves ~70% of
+wrong answers wrong where **enforcement** leaves ~2%. These are benchmark
+results from preprints, not production rates. The citations are in **[docs/PRIOR-ART.md](docs/PRIOR-ART.md)**,
 along with the places this design is deliberately weaker than the state of the
 art and what to use instead.
 

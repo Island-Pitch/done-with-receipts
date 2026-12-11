@@ -42,19 +42,25 @@ families plus 1,879 AppWorld trajectories:
   configuration exceeds AUROC 0.65** (0.54 on AppWorld). Judges anchor on
   *language*: trajectories rich in assertion vocabulary score **0.27–0.36 points
   more "completed"** regardless of what the tools actually returned.
-- Most importantly for us: *"The failure persists across checklist conditions,
-  reasoning models, and explicit instructions to verify write operations."*
-  **"Reasoning models offer no protection."**
+- **"Reasoning models offer no protection"**: the highest false-success rate in
+  the τ²-bench corpus (79%) belongs to a reasoning model.
+- The judges' failure *"persists across checklist conditions, reasoning models,
+  and explicit instructions to verify write operations."* **That sentence is
+  about judges, not agents.** An earlier version of this file read it as a
+  finding about agent-side fixes. It is not; Advani does not test whether giving
+  the *agent* a checklist helps.
 
-That last finding is the one worth sitting with. The three obvious fixes — give
-the agent a checklist, use a reasoning model, tell it to verify its writes — are
-all measured as insufficient. This repo does all three anyway, and then assumes
-they failed. §0's four rules, the re-read-after-write requirement, and the
+The agent-side evidence is in §2: SilentGuard measured a checklist, a reviewer
+model and an LLM judge at 71–74% wrong against 74.0% with nothing, and the
+model running the harness's own check itself at 56.2%. So the obvious fixes are
+measured as insufficient, by a different paper than we first cited. This repo
+does them anyway, and then assumes they failed. §0's four rules, the re-read-after-write requirement, and the
 status-checked rescue path exist because the cheap mitigations do not work.
 
 **Where we differ from the paper, honestly:** Advani recommends *lightweight,
-domain-calibrated detectors as triage signals* (AUROC 0.83/0.95, 3,300× faster
-than a judge) and names independent verification only as a hypothesis — *"may be
+domain-calibrated detectors as triage signals* (AUROC 0.83 on τ²-bench and 0.95
+on AppWorld, about 3,300× lower latency than a judge; weak cross-domain
+transfer, 0.69 zero-shot) and names independent verification only as a hypothesis — *"may be
 a promising structural defense"*. **The paper does not name the harness as the
 locus.** Our bet is structural rather than statistical: make the environment
 answer the question instead of scoring the transcript. The dual-control result
@@ -83,7 +89,9 @@ research APIs, with counts inflated up to 691×**. Their results:
 
 | Approach | Wrong answers remaining |
 |---|---|
-| Model-side fixes (checklists, reviewer models, LLM judges) | *"models often see the problem and answer anyway"* — agents report **77.4%** of counts a judge flags |
+| Model-side fixes (checklist 72.3%, reviewer model 73.8%, LLM judge 71.2%) | *"models often see the problem and answer anyway"* — agents report **77.4%** of counts a judge flags |
+| The model is told the harness's check and runs it itself | **56.2%** |
+| A warning, plus explicit permission to answer "cannot be determined" | **18.2%** (0–59% by model) |
 | **A warning from the same check** | **70.1%** |
 | **Harness enforcement** (withhold the value, abstain) | **1.7%** (7 open models, from 74.0%) · **0.5%** (3 frontier models, from 70.2%) |
 
@@ -92,6 +100,10 @@ Their conclusion is a single sentence: **"A warning from the same check leaves
 refusal is worth ~72. That is the strongest external validation of anything in
 this repo, and it says the expensive part is not detecting the problem — it is
 *refusing to proceed*, in code, where the model cannot talk its way past it.
+
+Read the 1.7% carefully: it is reached by **abstaining**, not by answering
+correctly, and on nine real APIs the result is weaker (89.8% → 21.3% wrong). The
+permission row is direct support for §0's "I couldn't is a success state".
 
 Their method also generalises worse than their headline suggests: on fault types
 the invariants were not written for, the harness still leaves **24.5% wrong**
@@ -217,9 +229,9 @@ Worth naming, so nobody mistakes these for contributions:
   widens throughput, not privilege; children never write client-visible state")
   is Cognition's position, including their April 2026 revision allowing multiple
   agents to contribute intelligence while writes stay single-threaded.
-- **The positive control** has an ancestor: the **dead man's switch** /
-  Prometheus Watchdog pattern, where safety depends on continuous positive
-  confirmation and silence is the alarm. What I could not find published is the
+- **The positive control** has ancestors: the laboratory positive control, and
+  the always-firing Prometheus **Watchdog** alert, where silence means the
+  alerting pipeline itself is broken. What I could not find published is the
   specific form — *assert a non-zero result on a query that must never be empty,
   to distinguish "nothing to do" from "blind"*. The search for synthetic probes
   that assert on response **content** rather than status came back empty. Treat
@@ -282,9 +294,13 @@ Comparable projects (closest in shape, none governance-equivalent):
 - Atlassian Rovo — autonomous agent inside Jira Service Management; proprietary.
 
 **Caveats on the citations above.** Advani is a single-author workshop paper.
-SilentGuard and guardscope are recent preprints; several figures were read from
-abstracts rather than full bodies, and SilentGuard's `77.4%` denominator is not
-specified in its abstract. The *Unreliable Progress Bar* authors explicitly warn
+SilentGuard and guardscope are recent preprints. Advani, SilentGuard, the
+progress-bar paper and guardscope were re-read in full text on 2026-12-11, which
+is when the misreading in §1 was found and corrected. Advani's 75.8% covers two
+of four AppWorld architectures, and its 3% dual-control figure rests on one
+domain and 15 cases. The progress-bar mid-task figures are two deployments, and
+the newest models tested close that gap while getting worse at the finish.
+SilentGuard's headline numbers are from a synthetic counting benchmark. The *Unreliable Progress Bar* authors explicitly warn
 that their measurements *"are unsuitable for vendor comparison or procurement
 decisions."* None of this is settled science. Re-read the sections above when
 these papers reach peer review.
