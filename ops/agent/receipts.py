@@ -8,6 +8,7 @@ because the sentence was tested and did not hold (docs/CHECKS.md):
     may-say   KEY  <body         tracker, before a public comment  "say it plainly"
     may-close KEY                tracker, before a closing status  "finish first"
     may-park  KEY                tracker, before a waiting status  "tell them first"
+    may-escalate KEY             tracker, before an escalation     "ask, don't escalate"
 
 Three verbs are for a CLIENT'S OWN LOOKUPS, never for the agent (they are not
 in bin/, so they are not on its allow list). The first lookup is the scope
@@ -19,6 +20,14 @@ up. It works out what the client's rules say this ticket covers and says so:
     owe   ID FIELD VALUE WHY     ...and this write must land before it closes
                                  (VALUE "~regex" matches; "*" is any value)
     hold  WHY                    a person decides this one: no write, no close
+    ask   ID FIELD VALUE QUESTION  the client decides this write: ask, wait, and when
+                                 they answer, the write is owed (a "no" drops it)
+    reader NAME                  who the public reply is for; it must greet them
+    note  TEXT                   one line for the brief: the next command, a thing to flag
+
+    brief KEY                    prints all of the above for the agent, in plain words.
+                                 A triage tool ends with it: a small model follows a
+                                 line it was handed far more often than one it must derive.
 
 And platform-api reports every reply:  saw METHOD PATH BODY  <reply
 
@@ -107,6 +116,24 @@ def answered(cs, bot):
     return bool(ours) and any(c["author"] != bot for c in cs[ours[-1] + 1:])
 
 
+NO = re.compile(r"^\W*(no\b|nope\b|don'?t\b|do not\b|leave\b|neither\b|skip\b|just (this|the one))", re.I)
+
+
+def asked(rs, cs, bot):
+    """(questions still open, questions the client said yes to, as owed writes).
+    ponytail: the newest thing a person said after any public comment of ours
+    answers every open question, and anything not starting with a "no" is a yes.
+    Two unrelated questions on one ticket need per-question matching."""
+    qs = [r for r in rs if r.get("did") == "ask"]
+    ours = [n for n, c in enumerate(cs) if c["author"] == bot and c["public"]]
+    said = [c["body"] for c in cs[ours[0] + 1:] if c["author"] != bot] if ours else []
+    if not qs or not said:
+        return qs, []
+    if NO.search(said[-1]):
+        return [], []
+    return [], [dict(q, why=f'the client answered "{" ".join(said[-1].split())[:80]}"') for q in qs]
+
+
 def scope():
     """Run the client's scope hook, once. A rule that depends on the agent
     running the right lookup first holds only as often as the agent does."""
@@ -138,6 +165,13 @@ def may_write(method, path):
     text, cs, bot = ticket(TICKET)
     if named(i, text) or answered(cs, bot):
         return
+    q = [r["q"] for r in asked(rs, cs, bot)[0] if r["id"] == i]
+    if q:
+        refuse(f"""ask first. Record {i} is the client's call, and they have not been asked:
+    {q[0]}
+  Finish the records the ticket does cover, put that question in your ONE public comment, then:
+    tracker transition {TICKET} "{HOLD}"
+  and stop. When they answer, the next run writes it.""")
     refuse(f"""ask first. Record {i} is not one {TICKET} covers.
   A ticket covers the records it names, the ones a lookup tool says go with them{' (so far: ' + ', '.join(sorted(lent)) + ')' if lent else ''}, and anything you create for it.
   Do not look for another way to write this.{HINT and chr(10) + "  " + HINT} If the request needs it:
@@ -159,11 +193,12 @@ def drafts(rs):
 
 def may_say(key):
     body = sys.stdin.read()
-    words = len(URL.sub("", body).split())
+    # A question to the client is the part of a reply they most need; it is not counted.
+    words = len(URL.sub("", "\n\n".join(p for p in re.split(r"\n\s*\n", body) if "?" not in p)).split())
     if words > MAX_WORDS:
-        refuse(f"""say it plainly. This reply is {words} words; the limit is {MAX_WORDS}.
-  Keep: what changed, in the client's words; the link; the one thing they must decide, if any.
-  Cut: what you left alone, how you did it, and anything they did not ask and need not act on.""")
+        refuse(f"""say it plainly. This reply is {words} words, not counting a paragraph that asks a question; the limit is {MAX_WORDS}.
+  Keep: what changed, in the client's words; the links; anything they should check or decide, as a question in its own paragraph.
+  Cut: how you did it, and what you left alone.""")
     m = re.search(TOOLING + ("|" + EXTRA if EXTRA else ""), body, re.I)
     if m:
         refuse(f"""say it plainly. "{m[0]}" is how the work was done, not what the client asked for.
@@ -171,6 +206,10 @@ def may_say(key):
     if not (FILE and TICKET):
         return
     rs = rows()
+    who = [r["name"] for r in rs if r.get("did") == "reader"]
+    if who and who[-1].lower() not in body.lower():
+        refuse(f"""say who. This reply goes to {who[-1]}, and it does not use their name.
+  Open with it ("Thanks {who[-1]} — ...").""")
     text, _, _ = ticket(key)
     seen = {u.rstrip("/.,") for r in rs for u in r.get("urls", [])} | {u.rstrip("/.,") for u in URL.findall(text)}
     links = [u.rstrip("/.,*_") for u in URL.findall(body)]
@@ -183,6 +222,14 @@ def may_say(key):
     if live and not links and "?" not in body:
         refuse("""say where. You changed a record and the reply has no link to it, so the client has to go looking.
   Read the record (platform-api GET, with its link field) and include the link it returns.""")
+    # Two or three pages changed: each gets its link. More than that, one link and a count will do.
+    page = {}
+    for r in rs:
+        if r.get("did") in ("wrote", "made") and r["id"] in live and r.get("urls"):
+            page.setdefault(r["id"], set()).update(u.rstrip("/.,") for u in r["urls"])
+    lost = [sorted(us)[0] for i, us in sorted(page.items()) if not us & set(links)]
+    if links and lost and len(page) <= 3:
+        refuse("say where. You changed more than one page; the reply links some and not others. Add:\n  " + "\n  ".join(lost))
 
 
 def may_close(key):
@@ -198,7 +245,12 @@ def may_close(key):
                 if want == "*" or got == want or want.startswith("~") and re.search(want[1:], got, re.I):
                     return True
         return False
-    owed = [o for o in rs if o.get("did") == "owe" and not paid(o)]
+    _, cs, bot = ticket(key)
+    waiting, agreed = asked(rs, cs, bot)
+    if waiting:
+        refuse("finish first. The client has a question to answer before this ticket can close:\n" + "\n".join(f"  - {q['q']}" for q in waiting)
+               + f"\n  Do the rest, put the question in your ONE public comment (what you did, then the question), then:\n    tracker transition {key} \"{HOLD}\"")
+    owed = [o for o in [r for r in rs if r.get("did") == "owe"] + agreed if not paid(o)]
     if owed:
         refuse("finish first. Still to do before this ticket can close:\n" + "\n".join(
             f"  - record {o['id']}: {o['field']} = {o['value'].lstrip('~')}   ({o['why']})" for o in owed)
@@ -207,7 +259,6 @@ def may_close(key):
         refuse(f"""finish first. Record {i}, which you created, is still a {DRAFT[1]}: nobody can see it.
   Work that is waiting for someone's yes is not done. Say what you need in a public comment (a question), then:
     tracker transition {key} "{HOLD}" """)
-    _, cs, bot = ticket(key)
     pub = [c for c in cs if c["public"]]
     if not pub or pub[-1]["author"] != bot:
         refuse(f"""finish first. The client has not been told: the last public word on {key} is {'theirs' if pub else 'the ticket itself'}.
@@ -215,11 +266,19 @@ def may_close(key):
 
 
 def may_park(key):
+    scope()
     rs = rows()
-    if any(r.get("did") == "hold" for r in rs) or not any(r.get("did") in ("wrote", "made") for r in rs):
-        return      # a person decides it, or nothing changed: an internal note is the right word
+    if any(r.get("did") == "hold" for r in rs):
+        return      # a person decides it: an internal note is the right word
     _, cs, bot = ticket(key)
     pub = [c for c in cs if c["public"]]
+    waiting = asked(rs, cs, bot)[0]
+    if waiting and (not pub or pub[-1]["author"] != bot or "?" not in pub[-1]["body"]):
+        refuse(f"""tell them first. {key} waits on the client, and they have not been asked:
+    {waiting[0]['q']}
+  Post ONE public comment: what you did (if anything), then that question. Then run this transition again.""")
+    if not any(r.get("did") in ("wrote", "made") for r in rs):
+        return      # nothing changed
     if not pub or pub[-1]["author"] != bot:
         refuse(f"""tell them first. You changed the platform for {key} and are about to leave it waiting, and the client has heard nothing.
   Post ONE public comment: what you set up, in their words, and the one thing you need from them (a question).
@@ -227,6 +286,38 @@ def may_park(key):
     if drafts(rs) and "?" not in pub[-1]["body"]:
         refuse(f"""tell them first. You created a {DRAFT[1]} for {key} that waits on the client's yes, and your reply does not ask for it.
   Post ONE public comment that describes what you set up and ends with the question. Then run this transition again.""")
+
+
+def may_escalate(key):
+    scope()
+    if any(r.get("did") == "hold" for r in rows()):
+        return
+    refuse(f"""ask, don't escalate. Nothing says a person on the crew must decide {key}.
+  If you need the client's answer: say what you did and ask in ONE public comment, then
+    tracker transition {key} "{HOLD}"
+  If you are blocked: say exactly what is blocked in an internal comment, assign a human, and use the same status.""")
+
+
+def brief(key):
+    """What the lookups found, as lines the agent can follow."""
+    scope()
+    rs = rows()
+    out = [f"A PERSON DECIDES THIS TICKET ({r['why']}). Do not write to the platform or close it." for r in rs if r.get("did") == "hold"][:1]
+    out += [f"Reply to: {r['name']}. Open the public comment with their name." for r in rs if r.get("did") == "reader"][-1:]
+    waiting, agreed = asked(rs, *ticket(key)[1:]) if any(r.get("did") == "ask" for r in rs) else ([], [])
+    for o in [r for r in rs if r.get("did") == "owe"] + agreed:
+        out.append(f"Must be done before this closes: record {o['id']}: {o['field']} = {o['value'].lstrip('~')}   ({o['why']})")
+    due = {r["id"] for r in rs if r.get("did") in ("owe", "ask")}
+    for i, why in sorted({r["id"]: r["why"] for r in rs if r.get("did") == "grant" and r["id"] not in due}.items()):
+        out.append(f"May also be changed: record {i}   ({why})")
+    for q in waiting:
+        out.append(f"Do NOT change record {q['id']} yet. Ask the client, in your public comment: {q['q']}\n"
+                   f"  Then the ticket waits: tracker transition {key} \"{HOLD}\"  (not a closing status)")
+    out += [r["text"] for r in rs if r.get("did") == "note"]
+    if out:
+        # "covers" read as the whole job: a small model did only these lines and closed
+        print("\nCHECKS ON THIS TICKET (the write tool and the closing step enforce these)\n- " + "\n- ".join(out)
+              + "\nThese are the minimum, not the whole job: still do everything the ticket's procedure asks for.")
 
 
 def saw(method, path, body):
@@ -326,7 +417,39 @@ def selftest():
     state["cs"] = []
     assert not refused(may_write, "POST", "/v1/records/7777") and refused(may_write, "POST", "/v1/records/8888"); n += 1
     assert sum(r.get("did") == "scoped" for r in rows()) == 1; n += 1    # once, not per check
+    # a question the client must answer: ask, wait, and their yes becomes an owed write
+    FILE = f"{d}/r3.jsonl"
+    add(did="scoped"); add(did="ask", id="6000", field="image", value="77", q="The same flyer on the other night too?")
+    add(did="reader", name="Robin")
+    assert refused(may_escalate, "DESK-1"); n += 1                        # nothing says a person decides
+    assert refused(may_write, "POST", "/v1/records/6000"); n += 1
+    assert refused(may_say, "DESK-1", stdin="Thanks! Which night?" + sign); n += 1           # no name
+    assert not refused(may_say, "DESK-1", stdin="Thanks Robin — one thing.\n\n" + "word " * 200 + "?" + sign); n += 1   # a question is not counted
+    state["cs"] = [{"author": "bot", "public": True, "body": "Thanks Robin, it is up: https://x.test/a/" + sign}]
+    assert refused(may_close, "DESK-1") and refused(may_park, "DESK-1"); n += 1   # told, never asked
+    state["cs"] = [{"author": "bot", "public": True, "body": "Up. The other night too?" + sign}]
+    assert refused(may_close, "DESK-1") and not refused(may_park, "DESK-1"); n += 1   # asked: it waits
+    state["cs"].append({"author": "client", "public": True, "body": "Yes"})
+    assert not refused(may_write, "POST", "/v1/records/6000"); n += 1
+    state["cs"].append({"author": "bot", "public": True, "body": "Thanks Robin, done." + sign})
+    assert refused(may_close, "DESK-1"); n += 1                           # their yes is now owed
+    sys.stdin = __import__("io").StringIO('{"link": "https://x.test/b/"}\nHTTP 200')
+    saw("POST", "/v1/records/6000", '{"image": 77}')
+    assert not refused(may_close, "DESK-1"); n += 1
+    sys.stdin = __import__("io").StringIO('{"link": "https://x.test/a/"}\nHTTP 200')
+    saw("POST", "/v1/records/1234", '{"image": 77}')
+    assert refused(may_say, "DESK-1", stdin="Thanks Robin, both are up: https://x.test/a/" + sign); n += 1   # two pages, one link
+    assert not refused(may_say, "DESK-1", stdin="Thanks Robin: https://x.test/a/ and https://x.test/b/" + sign); n += 1
+    FILE = f"{d}/r4.jsonl"
+    add(did="scoped"); add(did="ask", id="6000", field="image", value="77", q="The other night too?")
+    state["cs"] = [{"author": "bot", "public": True, "body": "Up. The other night too?" + sign},
+                   {"author": "client", "public": True, "body": "No, leave that one."},
+                   {"author": "bot", "public": True, "body": "Left as is." + sign}]
+    assert not refused(may_close, "DESK-1"); n += 1                       # a no drops it
+    FILE = f"{d}/r2.jsonl"
+    state["cs"] = []
     add(did="hold", why="money")
+    assert not refused(may_escalate, "DESK-1"); n += 1
     assert refused(may_write, "POST", "/v1/records/1234") and refused(may_close, "DESK-1"); n += 1
     print(f"receipts selftest: {n} passed")
 
@@ -335,7 +458,8 @@ def main(a):
     if a == ["--selftest"]:
         return selftest()
     verbs = {"may-write": (may_write, 2), "may-say": (may_say, 1), "may-close": (may_close, 1), "may-park": (may_park, 1),
-             "saw": (saw, 3), "grant": (None, 2), "owe": (None, 4), "hold": (None, 1)}
+             "saw": (saw, 3), "grant": (None, 2), "owe": (None, 4), "hold": (None, 1),
+             "may-escalate": (may_escalate, 1), "brief": (brief, 1), "ask": (None, 4), "reader": (None, 1), "note": (None, 1)}
     if not a or a[0] not in verbs or len(a) - 1 != verbs[a[0]][1]:
         print(__doc__, file=sys.stderr)
         sys.exit(2)
@@ -347,6 +471,12 @@ def main(a):
         add(did="grant", id=a[1], why=a[2])
     elif a[0] == "hold":
         add(did="hold", why=a[1])
+    elif a[0] == "ask":
+        add(did="ask", id=a[1], field=a[2], value=a[3], q=a[4])
+    elif a[0] == "reader":
+        add(did="reader", name=a[1])
+    elif a[0] == "note":
+        add(did="note", text=a[1])
     elif a[0] == "owe":
         add(did="owe", id=a[1], field=a[2], value=a[3], why=a[4])
     else:

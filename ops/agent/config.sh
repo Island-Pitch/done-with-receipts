@@ -27,13 +27,17 @@ DONE_STATUSES="${DONE_STATUSES:-Done,Resolved,Closed}"
 # Statuses that leave a ticket WAITING on someone. Into one of these, a run that
 # changed the platform must first have told the client so in public.
 WAITING_STATUSES="${WAITING_STATUSES:-$HOLDING_STATUS}"
+# Statuses that hand a ticket to a person on the crew. Empty: unchecked. Named:
+# only a ticket a lookup put on hold may go there; the rest ask the client or
+# hand back through HOLDING_STATUS.
+ESCALATE_STATUSES="${ESCALATE_STATUSES:-}"
 # Public replies: the word limit, and this platform's own tooling words (a regex)
 # on top of the built-in list, e.g. "featured image|permalink".
 REPLY_MAX_WORDS="${REPLY_MAX_WORDS:-150}"
 REPLY_TOOLING_WORDS="${REPLY_TOOLING_WORDS:-}"
 # One line shown when a write is refused: the lookup to try before asking the client.
 ASK_FIRST_HINT="${ASK_FIRST_HINT:-}"
-export HOLDING_STATUS DONE_STATUSES WAITING_STATUSES REPLY_MAX_WORDS REPLY_TOOLING_WORDS ASK_FIRST_HINT
+export HOLDING_STATUS DONE_STATUSES WAITING_STATUSES ESCALATE_STATUSES REPLY_MAX_WORDS REPLY_TOOLING_WORDS ASK_FIRST_HINT
 
 # Cloud / runner
 AWS_REGION="${AWS_REGION:-us-west-2}"

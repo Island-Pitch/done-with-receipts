@@ -1,12 +1,12 @@
 ---
 name: build-checks
-description: Turn this client's wiki into the lookup tools that make the agent's rules hold on every run. Reads the wiki, the incident log and the completed tickets, finds every rule a run has broken or could break, and writes the client's scope hook and lookups that feed the four built-in checks (ask first, finish first, tell them first, say it plainly). Use when forking the framework for a new client, after any incident or correction from the client, when asked to "build the checks", "harden the agent", "why did the bot do that again", or when a benchmark shows two different models failing the same ticket.
+description: Turn this client's wiki into the lookup tools that make the agent's rules hold on every run. Reads the wiki, the incident log and the completed tickets, finds every rule a run has broken or could break, and writes the client's scope hook and lookups that feed the built-in checks (ask first, finish first, tell them first, ask-do-not-escalate, say it plainly). Use when forking the framework for a new client, after any incident or correction from the client, when asked to "build the checks", "harden the agent", "why did the bot do that again", or when a benchmark shows two different models failing the same ticket.
 ---
 
 # Build the checks: from the wiki's rules to tools
 
-Read [docs/CHECKS.md](../../../docs/CHECKS.md) first. It explains the four
-checks, the three verbs (`grant`, `owe`, `hold`) and what a check cannot do.
+Read [docs/CHECKS.md](../../../docs/CHECKS.md) first. It explains the
+checks, the verbs (`grant`, `owe`, `ask`, `hold`, `reader`, `note`) and what a check cannot do.
 This skill is how you fill in the client's half.
 
 **The goal.** Any model, large or small, finishes a ticket the way this
@@ -48,7 +48,9 @@ ticket that taught it. That page is the map from "why" to "which tool".
 | "match on the stable field, never the label" | **lookup** | a `bin/` tool that does the match and prints the one answer |
 | "it depends on what the attachment shows" | **lookup the agent calls** | a `bin/` tool that prints the options and grants only on the answer given |
 | "never say X to the client" / "always say it this way" | **reply words** | add to `REPLY_TOOLING_WORDS`; keep the positive guidance in the voice page |
-| "ask the client before Z" | **nothing to build** | ask-first already refuses any record no rule granted; check a bench case proves it |
+| "ask the client before Z" | **ask** | when the hook can tell Z applies (a second record sharing what this ticket replaces, an attachment with no date), `ask Z FIELD VALUE "question"`: the ticket waits on the answer, and the answer becomes an owed write. When it cannot tell, ask-first already refuses any record no rule granted |
+| "the reply goes to this person" | **reader** | `reader NAME`; the reply check requires the name |
+| "for this kind of ticket, run this" | **note** | `note "..."` with the exact command; `triage` prints it |
 
 If a rule fits no row, it is either a sentence that can stay a sentence
 (nothing breaks when it is skipped) or a new check. Propose a new check to a

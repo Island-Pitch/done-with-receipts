@@ -14,9 +14,9 @@ So those rules are not sentences here. Each one is a refusal inside a tool the
 agent already has to use, and the refusal says what to do instead. The agent
 cannot forget a rule it runs into.
 
-## The four checks
+## The checks
 
-All four live in one file, `ops/agent/receipts.py`, and are called by the two
+They all live in one file, `ops/agent/receipts.py`, and are called by the two
 tools every write and every reply already go through. They are on whenever the
 runner sets `TICKET` and `AGENT_RECEIPTS_FILE` (the unattended runner does). A
 person at a terminal is not gated, except for the reply wording.
@@ -24,9 +24,10 @@ person at a terminal is not gated, except for the reply wording.
 | Check | Where it fires | Refuses when |
 |---|---|---|
 | **Ask first** | `platform-api`, before any write to an existing record | the record is not one this ticket covers |
-| **Finish first** | `tracker transition` into a status in `DONE_STATUSES` | something the ticket owes is not written; a record the run created is still a draft; the client has not been told |
-| **Tell them first** | `tracker transition` into a status in `WAITING_STATUSES` | the run changed the platform and the client has heard nothing; it created a draft and the reply does not ask for the yes |
-| **Say it plainly** | `tracker comment KEY public` | over `REPLY_MAX_WORDS`; tooling words; a link the platform never handed over (a draft's own link included); a published change with no link to it |
+| **Finish first** | `tracker transition` into a status in `DONE_STATUSES` | something the ticket owes is not written; a question the client must answer is still open; a record the run created is still a draft; the client has not been told |
+| **Tell them first** | `tracker transition` into a status in `WAITING_STATUSES` | the run changed the platform and the client has heard nothing; it created a draft and the reply does not ask for the yes; a lookup said the client must be asked and the reply has no question |
+| **Ask, don't escalate** | `tracker transition` into a status in `ESCALATE_STATUSES` | no lookup put the ticket on hold (a question goes to the client; a blocked run hands back) |
+| **Say it plainly** | `tracker comment KEY public` | over `REPLY_MAX_WORDS` (a paragraph that asks a question is not counted); tooling words; the reader's name is missing; two or three pages changed and one has no link; a link the platform never handed over (a draft's own link included); a published change with no link to it |
 
 A refusal exits 3 and prints, on one screen, what was refused, why, and the
 exact next command. That text is the instruction the agent acts on, so write a
@@ -57,7 +58,27 @@ are not in `bin/`, so they are not on its allow list):
 python3 ops/agent/receipts.py grant ID "why"               # this record goes with the ticket too
 python3 ops/agent/receipts.py owe   ID FIELD VALUE "why"   # ...and this write must land before it closes
 python3 ops/agent/receipts.py hold  "why"                  # a person decides this one: no write, no close
+python3 ops/agent/receipts.py ask   ID FIELD VALUE "question"   # the client decides this write
+python3 ops/agent/receipts.py reader NAME                  # who the reply is for; it must use the name
+python3 ops/agent/receipts.py note  "one line"             # the next command, or a thing to flag
 ```
+
+**`ask` is a question that carries its own follow-through.** While it is open
+the ticket cannot close and cannot wait without the question in the public
+reply. The hook runs again on the next run; if the client has answered, the
+same `ask` becomes an owed write (an answer that starts with a "no" drops it).
+The run that resumes a ticket therefore does not have to work out what the
+"yes" was for: it is told, and it cannot close without doing it. Make the hook
+find the same record on both runs (on the second, the first change has landed,
+so look for what your own question named).
+
+**`brief KEY` prints all of it back** as lines the agent can follow: who to
+reply to, what must be done, what may be changed, what to ask. `triage` ends
+with it. This matters most for a small model: it follows a line it was handed
+far more often than a rule it has to derive from a skill, and the checks then
+hold it to that line. The brief ends by saying its lines are the minimum, not the
+whole job. That sentence was measured: without it a small model did only the
+listed lines and closed, skipping the rest of the procedure.
 
 `VALUE` is an exact value, `~regex`, or `*` for any value.
 
@@ -94,9 +115,10 @@ There are two places a lookup runs:
 
 `.claude/skills/build-checks/SKILL.md` is the procedure. It reads the wiki, the
 incident log and the completed tickets, lists every rule a run has broken or
-could break, and sorts each into one of four shapes: a record that goes with
-another (`grant`), a write that must also happen (`owe`), a request a person
-decides (`hold`), or a word a client should never read (`REPLY_TOOLING_WORDS`).
+could break, and sorts each into one of five shapes: a record that goes with
+another (`grant`), a write that must also happen (`owe`), a write the client
+must agree to first (`ask`), a request a person decides (`hold`), or a word a
+client should never read (`REPLY_TOOLING_WORDS`).
 Run it when you fork, and again whenever an incident teaches a new rule.
 
 ## Settings
@@ -107,7 +129,8 @@ All in `ops/agent/config.sh`:
 |---|---|---|
 | `DONE_STATUSES` | `Done,Resolved,Closed` | statuses that claim the work is finished |
 | `WAITING_STATUSES` | `$HOLDING_STATUS` | statuses that leave the ticket waiting on someone |
-| `REPLY_MAX_WORDS` | `150` | word limit for a public reply, links not counted |
+| `ESCALATE_STATUSES` | empty | statuses that hand a ticket to the crew; only a held ticket may go there |
+| `REPLY_MAX_WORDS` | `150` | word limit for a public reply; links and question paragraphs not counted |
 | `REPLY_TOOLING_WORDS` | empty | a regex of this platform's own jargon, added to the built-in list |
 | `ASK_FIRST_HINT` | empty | one line shown with an ask-first refusal: the lookup to try before asking |
 
