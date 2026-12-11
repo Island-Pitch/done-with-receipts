@@ -195,6 +195,7 @@ weaker than the state of the art and what to use instead.
 | How a skill is written so both runners can execute it | [docs/SKILLS.md](docs/SKILLS.md) |
 | The LLM wiki: layers, lanes, lint, hooks | [docs/WIKI.md](docs/WIKI.md) |
 | Why every helper looks the way it does — the CLI rules | [docs/TOOLING.md](docs/TOOLING.md) |
+| The rules an agent cannot skip, and how a fork adds its own | [docs/CHECKS.md](docs/CHECKS.md) |
 | **What's borrowed, what's ours, and what the research says** | **[docs/PRIOR-ART.md](docs/PRIOR-ART.md)** |
 | What a client platform adapter has to provide | [ops/platform/README.md](ops/platform/README.md) |
 

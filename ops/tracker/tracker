@@ -44,7 +44,22 @@ case "$VERB" in
   recent)       arity $# 1; [[ $1 =~ ^[0-9]{1,3}$ ]] || die "DAYS must be a number: $1"; exec "$ADAPTER" recent "$1" ;;
   get|status|comments|transitions) arity $# 1; key "$1"; exec "$ADAPTER" "$VERB" "$1" ;;
   assign)       arity $# 2; key "$1"; [ -n "$2" ] || die "empty account id"; exec "$ADAPTER" assign "$1" "$2" ;;
-  transition)   arity $# 2; key "$1"; [ -n "$2" ] || die "empty status"; exec "$ADAPTER" transition "$1" "$2" ;;
+  transition)
+    arity $# 2; key "$1"; [ -n "$2" ] || die "empty status"
+    # Finish first. Closing is a claim that the work is done and the client was
+    # told; unattended, the run's own receipts have to agree. docs/CHECKS.md.
+    if grep -qixF "$2" <<<"$(tr ',' '\n' <<<"${DONE_STATUSES:-Done,Resolved,Closed}" | sed 's/^ *//; s/ *$//')"; then
+      python3 "$ROOT/ops/agent/receipts.py" may-close "$1" || exit 3
+    fi
+    # Tell them first: work that changed the platform is not left waiting in silence.
+    if grep -qixF "$2" <<<"$(tr ',' '\n' <<<"${WAITING_STATUSES:-${HOLDING_STATUS:-Pending}}" | sed 's/^ *//; s/ *$//')"; then
+      python3 "$ROOT/ops/agent/receipts.py" may-park "$1" || exit 3
+    fi
+    # Ask, don't escalate: only a ticket a person must decide goes to the crew.
+    if [ -n "${ESCALATE_STATUSES:-}" ] && grep -qixF "$2" <<<"$(tr ',' '\n' <<<"$ESCALATE_STATUSES" | sed 's/^ *//; s/ *$//')"; then
+      python3 "$ROOT/ops/agent/receipts.py" may-escalate "$1" || exit 3
+    fi
+    exec "$ADAPTER" transition "$1" "$2" ;;
   link-url)     arity $# 3; key "$1"; [[ $2 =~ ^https:// ]] || die "link-url takes an https URL: $2"; exec "$ADAPTER" link-url "$1" "$2" "$3" ;;
   escalate)
     arity $# 3; key "$1"; [ -n "$2" ] && [ -n "$3" ] || die "escalate KEY TYPE SUMMARY"
@@ -65,6 +80,9 @@ case "$VERB" in
         die "public comment uses first-person 'I'; write as the crew ('we')" 3
       fi
       grep -qF "$SIGNOFF" <<<"$(tail -n 3 <<<"$BODY")" || die "public comment must end with '$SIGNOFF'" 3
+      # Say it plainly: short, no tooling talk, and no link the platform did
+      # not hand over. docs/CHECKS.md.
+      python3 "$ROOT/ops/agent/receipts.py" may-say "$1" <<<"$BODY" || exit 3
     fi
     exec "$ADAPTER" comment "$1" "$2" <<<"$BODY" ;;
   -h|--help|help) usage ;;

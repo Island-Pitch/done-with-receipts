@@ -252,7 +252,17 @@ def main():
         summary, body = summary_of(rest[0])
     else:
         sys.exit(usage)
-    print(json.dumps(route(summary, body), indent=2))
+    out = route(summary, body)
+    print(json.dumps(out, indent=2))
+    # Binding, not advice: unattended, the write tool and the closing transition
+    # now refuse this ticket (ops/agent/receipts.py, docs/CHECKS.md).
+    receipts = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../agent/receipts.py")]
+    if args and os.environ.get("TICKET") == args[0]:
+        if out.get("never_autonomous"):
+            subprocess.run(receipts + ["hold", str(out.get("why") or out.get("family") or "never autonomous")])
+        # ...and what the client's scope hook found, as lines to follow.
+        sys.stdout.flush()
+        subprocess.run(receipts + ["brief", args[0]])
 
 
 if __name__ == "__main__":
