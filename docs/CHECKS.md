@@ -72,6 +72,20 @@ The run that resumes a ticket therefore does not have to work out what the
 find the same record on both runs (on the second, the first change has landed,
 so look for what your own question named).
 
+**`owe ID FIELD * "why"` means "this field must be updated", value unknown.**
+Use it when the hook knows a field has to change but the new text is the
+agent's to write (page copy from an attachment). The brief prints it as
+"update FIELD". `~text` as the value means "must contain text".
+
+**`note` is also how the hook hands over the reply.** A weaker model follows a
+line it is given far more reliably than it works out what a reader would want
+to know. When the hook already knows a fact the reader should hear (an existing
+record was reused instead of a second one made, a shared page will not show the
+change yet and why, what was left untouched), write it as
+`note "Put in your public comment: ..."`, with any link already resolved. Hand
+over facts and their order, not finished sentences, so the voice stays the
+agent's. A note is not enforced; anything that must happen is an `owe`.
+
 **`brief KEY` prints all of it back** as lines the agent can follow: who to
 reply to, what must be done, what may be changed, what to ask. `triage` ends
 with it. This matters most for a small model: it follows a line it was handed

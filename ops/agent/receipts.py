@@ -306,7 +306,8 @@ def brief(key):
     out += [f"Reply to: {r['name']}. Open the public comment with their name." for r in rs if r.get("did") == "reader"][-1:]
     waiting, agreed = asked(rs, *ticket(key)[1:]) if any(r.get("did") == "ask" for r in rs) else ([], [])
     for o in [r for r in rs if r.get("did") == "owe"] + agreed:
-        out.append(f"Must be done before this closes: record {o['id']}: {o['field']} = {o['value'].lstrip('~')}   ({o['why']})")
+        what = f"update {o['field']}" if o["value"] == "*" else f"{o['field']} = {o['value'].lstrip('~')}"
+        out.append(f"Must be done before this closes: record {o['id']}: {what}   ({o['why']})")
     due = {r["id"] for r in rs if r.get("did") in ("owe", "ask")}
     for i, why in sorted({r["id"]: r["why"] for r in rs if r.get("did") == "grant" and r["id"] not in due}.items()):
         out.append(f"May also be changed: record {i}   ({why})")
@@ -317,7 +318,8 @@ def brief(key):
     if out:
         # "covers" read as the whole job: a small model did only these lines and closed
         print("\nCHECKS ON THIS TICKET (the write tool and the closing step enforce these)\n- " + "\n- ".join(out)
-              + "\nThese are the minimum, not the whole job: still do everything the ticket's procedure asks for.")
+              + ("" if out[0].startswith("A PERSON") else
+                 "\nThese are the minimum, not the whole job: still do everything the ticket's procedure asks for."))
 
 
 def saw(method, path, body):

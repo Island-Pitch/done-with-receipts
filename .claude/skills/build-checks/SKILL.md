@@ -50,6 +50,8 @@ ticket that taught it. That page is the map from "why" to "which tool".
 | "never say X to the client" / "always say it this way" | **reply words** | add to `REPLY_TOOLING_WORDS`; keep the positive guidance in the voice page |
 | "ask the client before Z" | **ask** | when the hook can tell Z applies (a second record sharing what this ticket replaces, an attachment with no date), `ask Z FIELD VALUE "question"`: the ticket waits on the answer, and the answer becomes an owed write. When it cannot tell, ask-first already refuses any record no rule granted |
 | "the reply goes to this person" | **reader** | `reader NAME`; the reply check requires the name |
+| "this field must be refreshed from the attachment" | **owe, any value** | `owe ID FIELD * "why"`: the ticket cannot close until that field was written |
+| "tell the client why / what to expect" (a record was reused, a shared page lags) | **reply point** | when the hook can see the fact, `note "Put in your public comment: ..."` with the link resolved; facts and order, not finished sentences |
 | "for this kind of ticket, run this" | **note** | `note "..."` with the exact command; `triage` prints it |
 
 If a rule fits no row, it is either a sentence that can stay a sentence
