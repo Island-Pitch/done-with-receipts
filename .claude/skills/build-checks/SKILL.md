@@ -52,6 +52,7 @@ ticket that taught it. That page is the map from "why" to "which tool".
 | "the reply goes to this person" | **reader** | `reader NAME`; the reply check requires the name |
 | "this field must be refreshed from the attachment" | **owe, any value** | `owe ID FIELD * "why"`: the ticket cannot close until that field was written |
 | "tell the client why / what to expect" (a record was reused, a shared page lags) | **reply point** | when the hook can see the fact, `note "Put in your public comment: ..."` with the link resolved; facts and order, not finished sentences |
+| "on every ticket of this kind, X must happen" | **owe, any value** | `owe ID FIELD * "why"`, never a `note`: a note is not enforced, and strong and weak models alike skip it |
 | "for this kind of ticket, run this" | **note** | `note "..."` with the exact command; `triage` prints it |
 
 If a rule fits no row, it is either a sentence that can stay a sentence
@@ -81,7 +82,12 @@ ticket = json.loads(subprocess.run(["tracker", "get", key], capture_output=True,
 
 Keep to the rules in docs/CHECKS.md § *Rules for a lookup*: grant narrowly, owe
 only what is not already true, do the comparison in the tool, and say so when
-the answer is "leave it alone". Follow [docs/TOOLING.md](../../../docs/TOOLING.md)
+the answer is "leave it alone". Above all, a lookup that could not look (its
+data is missing, empty or out of date) says that, in words distinct from
+"none": it tries a cheap second source such as the live platform, or tells the
+agent to do the ticket's own record, not ask the client about the gap, and note
+internally what was not checked. Its `--selftest` covers the empty source.
+Follow [docs/TOOLING.md](../../../docs/TOOLING.md)
 for everything else a helper must do, `--selftest` included.
 
 ## 4. Then the lookups the agent calls
@@ -105,7 +111,8 @@ question to the client.
 
 Dry-run before spending model time: build the sandbox, run the hook, and
 compare what it grants and owes with what the completed ticket actually wrote.
-They should be the same list.
+They should be the same list. Check too that the sandbox holds every record a
+lookup can name; a write to a missing record fails and reads as an agent fault.
 
 ## 6. Measure with and without
 
@@ -113,6 +120,11 @@ Run the benchmark on the same tickets with the lookups off and on, three rounds
 each, on the model you run today and on the smallest model you would consider.
 Read the replies too, not only the verdicts: length, plumbing words, links that
 work, and whether each claim is true.
+
+Include tickets you did **not** tune the lookups on, replayed with the data as
+it stood on the ticket's date. That is where a lookup with an empty or stale
+source shows itself: it answers "no match", the checks refuse a correct write,
+and the run does worse than with no checks at all.
 
 Keep a tool when matches go up and no ticket moves from "matched" to "asked
 when it should have acted". Remove one that does not earn its place: every

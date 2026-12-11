@@ -84,7 +84,10 @@ record was reused instead of a second one made, a shared page will not show the
 change yet and why, what was left untouched), write it as
 `note "Put in your public comment: ..."`, with any link already resolved. Hand
 over facts and their order, not finished sentences, so the voice stays the
-agent's. A note is not enforced; anything that must happen is an `owe`.
+agent's. A note is not enforced; anything that must happen is an `owe`. This
+was measured too: a field that had to be refreshed on every ticket of one kind
+was handed over as a note, and a frontier model and a small one both skipped
+it. As `owe ID FIELD *` it holds. Keep `note` for judgement calls.
 
 **`brief KEY` prints all of it back** as lines the agent can follow: who to
 reply to, what must be done, what may be changed, what to ask. `triage` ends
@@ -121,6 +124,16 @@ There are two places a lookup runs:
   Print the conclusion and the command, never the raw table and a rule.
 - **Say when the answer is "leave it alone".** That line is what stops the
   agent from going to look for another way.
+- **"I could not look" is not "there is none".** A lookup whose own data is
+  missing, empty or out of date must say so, loudly, in words that cannot be
+  read as "no match". Then it tries a second source if a cheap one exists
+  (ask the live platform itself). Failing that, it tells the agent what to do:
+  do the ticket's own record, do not ask the client about the gap, and note
+  internally what was not checked. We learned this the expensive way. A lookup
+  with an empty list answered "no match", the checks refused a write the agent
+  would have made unaided, and the agent asked the client instead: results
+  were worse than with no checks at all. The lookup's `--selftest` must
+  include the empty-source case.
 - **Have the write tool hand back the link.** The reply check allows only
   links the platform returned in this run, so a write that returns the record's
   link makes the right link the easy one.
@@ -178,3 +191,12 @@ least three rounds each, and on two models if you can: one small, one frontier.
 Keep a check only if it moves matches up without moving a previously correct
 ticket into "asked when it should have acted". A check both models benefit from
 is a real rule. A check only the small model needs is usually a missing lookup.
+
+**Test on tickets you did not tune on.** Hold some completed tickets back while
+you write the lookups, then replay them with the data as it stood on each
+ticket's date. A lookup always has its data on the tickets it was built from;
+the held-back ones are where an empty or stale source shows up.
+
+**Check the sandbox before blaming the agent.** Every record a lookup can name
+must exist in the test sandbox. If one is missing, the write fails and the run
+is scored as the agent's fault.
