@@ -62,6 +62,10 @@ EXTRA = env("REPLY_TOOLING_WORDS")
 HINT = env("ASK_FIRST_HINT")    # one line: the lookup a fork wants tried before the agent asks
 DRAFT = env("DRAFT_MARK", "status=draft").split("=", 1)
 URL = re.compile(r"https?://[^\s\"'<>\\)\]]+")
+# Durable across runs: receipts are wiped every start; this marker on an internal
+# ticket comment is how a gap from an earlier run still blocks close. It is not
+# "the crew was told" — that takes a separate internal note from the agent.
+GAP_MARK = "receipts-gap:"
 
 
 def refuse(msg):
@@ -88,6 +92,46 @@ def tracker(*a):
         # Fail closed: a check that cannot read the ticket has checked nothing.
         refuse(f"could not read {a[-1]} to check this ({r.stderr.strip()[:200]}). Try again; if it persists, hand the ticket back.")
     return r.stdout
+
+
+def remember_gap(what):
+    """Record a gap for this run and leave it on the ticket for the next."""
+    add(did="gap", what=what)
+    body = f"{GAP_MARK} {what}"
+    # Soft read: a lookup must still be able to record the in-run receipt if the
+    # tracker is briefly down; may_close will refuse until the crew is told.
+    r = subprocess.run([f"{ROOT}/ops/tracker/tracker", "comments", TICKET], capture_output=True, text=True)
+    if r.returncode == 0:
+        try:
+            cs = json.loads(r.stdout)
+        except ValueError:
+            cs = []
+        bot = subprocess.run([f"{ROOT}/ops/tracker/tracker", "whoami"], capture_output=True, text=True).stdout.strip()
+        if any(c.get("author") == bot and not c.get("public") and (c.get("body") or "").strip() == body for c in cs):
+            return
+    subprocess.run([f"{ROOT}/ops/tracker/tracker", "comment", TICKET, "internal"],
+                   input=body + "\n", capture_output=True, text=True)
+
+
+def open_gaps(rs, cs, bot):
+    """Gaps from this run's receipts and from earlier runs' durable markers."""
+    out = []
+    for what in [r["what"] for r in rs if r.get("did") == "gap"]:
+        if what not in out:
+            out.append(what)
+    for c in cs:
+        if c["author"] == bot and not c["public"]:
+            b = c["body"].strip()
+            if b.startswith(GAP_MARK):
+                what = b[len(GAP_MARK):].strip()
+                if what and what not in out:
+                    out.append(what)
+    return out
+
+
+def gaps_told(cs, bot):
+    """An internal note that is not only a gap marker: the crew has been told."""
+    return any(c["author"] == bot and not c["public"] and not c["body"].strip().startswith(GAP_MARK) for c in cs)
 
 
 def ticket(key):
@@ -146,7 +190,7 @@ def scope():
         add(did="scoped")
         code = subprocess.run([hook, TICKET], stdout=subprocess.DEVNULL).returncode
         if code:    # a hook that died has scoped nothing; silence would read as "nothing more to do"
-            add(did="gap", what=f"what else goes with this ticket (the scope lookup failed, exit {code})")
+            remember_gap(f"what else goes with this ticket (the scope lookup failed, exit {code})")
 
 
 def held(rs, what):
@@ -261,10 +305,11 @@ def may_close(key):
         refuse("finish first. Still to do before this ticket can close:\n" + "\n".join(
             f"  - record {o['id']}: {o['field']} = {o['value'].lstrip('~')}   ({o['why']})" for o in owed)
             + f"\n  Do them, or if one should not be done, say why in an internal comment and hand the ticket back: tracker transition {key} \"{HOLD}\"")
-    gaps = [r["what"] for r in rs if r.get("did") == "gap"]
-    # ponytail: any internal comment of ours counts as the crew being told, this
-    # run or an earlier one. Match its text against the gap if agents learn to post an empty one.
-    if gaps and not any(c["author"] == bot and not c["public"] for c in cs):
+    gaps = open_gaps(rs, cs, bot)
+    # ponytail: any internal comment of ours (other than a gap marker) counts as
+    # the crew being told, this run or an earlier one. Match its text against the
+    # gap if agents learn to post an empty one.
+    if gaps and not gaps_told(cs, bot):
         refuse("finish first. A lookup could not check:\n" + "\n".join(f"  - {g}" for g in gaps)
                + f"\n  That is not the same as nothing being there. Do not ask the client about it."
                  f"\n  Say in an internal comment what was not checked, so a person can look, then close {key}.")
@@ -327,9 +372,18 @@ def brief(key):
     for q in waiting:
         out.append(f"Do NOT change record {q['id']} yet. Ask the client, in your public comment: {q['q']}\n"
                    f"  Then the ticket waits: tracker transition {key} \"{HOLD}\"  (not a closing status)")
-    out += [f"NOT CHECKED, a lookup could not answer: {r['what']}. Do not guess and do not ask the client about it. "
+    # Soft-read: a prior run's gap lives on the ticket; do not fail the brief for it.
+    cs, bot = [], ""
+    prior = subprocess.run([f"{ROOT}/ops/tracker/tracker", "comments", key], capture_output=True, text=True)
+    who = subprocess.run([f"{ROOT}/ops/tracker/tracker", "whoami"], capture_output=True, text=True)
+    if prior.returncode == 0 and who.returncode == 0:
+        try:
+            cs, bot = json.loads(prior.stdout), who.stdout.strip()
+        except ValueError:
+            pass
+    out += [f"NOT CHECKED, a lookup could not answer: {g}. Do not guess and do not ask the client about it. "
             "Do this ticket's own records, and say in an internal comment what was not checked."
-            for r in rs if r.get("did") == "gap"]
+            for g in open_gaps(rs, cs, bot)]
     out += [r["text"] for r in rs if r.get("did") == "note"]
     if out:
         # "covers" read as the whole job: a small model did only these lines and closed
@@ -471,6 +525,14 @@ def selftest():
     assert refused(may_close, "DESK-1"); n += 1                           # client told, crew not
     state["cs"].insert(0, {"author": "bot", "public": False, "body": "The parent page was not checked: the list was empty."})
     assert not refused(may_close, "DESK-1"); n += 1
+    # a gap from an earlier run: receipts were wiped; the durable marker remains
+    FILE = f"{d}/r5b.jsonl"
+    add(did="scoped")
+    state["cs"] = [{"author": "bot", "public": False, "body": f"{GAP_MARK} whether this record has a parent page (the list was empty)"},
+                   {"author": "bot", "public": True, "body": "Done: https://x.test/a/" + sign}]
+    assert refused(may_close, "DESK-1"); n += 1                           # marker alone is not "crew told"
+    state["cs"].insert(0, {"author": "bot", "public": False, "body": "The parent page was not checked: the list was empty."})
+    assert not refused(may_close, "DESK-1"); n += 1
     FILE = f"{d}/r6.jsonl"
     with open(hook, "w") as f:
         f.write("#!/bin/sh\nexit 7\n")
@@ -509,7 +571,7 @@ def main(a):
     elif a[0] == "note":
         add(did="note", text=a[1])
     elif a[0] == "gap":
-        add(did="gap", what=a[1])
+        remember_gap(a[1])
     elif a[0] == "owe":
         add(did="owe", id=a[1], field=a[2], value=a[3], why=a[4])
     else:
