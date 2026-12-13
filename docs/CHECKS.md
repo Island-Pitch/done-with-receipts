@@ -24,7 +24,7 @@ person at a terminal is not gated, except for the reply wording.
 | Check | Where it fires | Refuses when |
 |---|---|---|
 | **Ask first** | `platform-api`, before any write to an existing record | the record is not one this ticket covers |
-| **Finish first** | `tracker transition` into a status in `DONE_STATUSES` | something the ticket owes is not written; a question the client must answer is still open; a record the run created is still a draft; the client has not been told |
+| **Finish first** | `tracker transition` into a status in `DONE_STATUSES` | something the ticket owes is not written; a lookup could not check something and the crew has not been told in an internal comment; a question the client must answer is still open; a record the run created is still a draft; the client has not been told |
 | **Tell them first** | `tracker transition` into a status in `WAITING_STATUSES` | the run changed the platform and the client has heard nothing; it created a draft and the reply does not ask for the yes; a lookup said the client must be asked and the reply has no question |
 | **Ask, don't escalate** | `tracker transition` into a status in `ESCALATE_STATUSES` | no lookup put the ticket on hold (a question goes to the client; a blocked run hands back) |
 | **Say it plainly** | `tracker comment KEY public` | over `REPLY_MAX_WORDS` (a paragraph that asks a question is not counted); tooling words; the reader's name is missing; two or three pages changed and one has no link; a link the platform never handed over (a draft's own link included); a published change with no link to it |
@@ -61,6 +61,7 @@ python3 ops/agent/receipts.py hold  "why"                  # a person decides th
 python3 ops/agent/receipts.py ask   ID FIELD VALUE "question"   # the client decides this write
 python3 ops/agent/receipts.py reader NAME                  # who the reply is for; it must use the name
 python3 ops/agent/receipts.py note  "one line"             # the next command, or a thing to flag
+python3 ops/agent/receipts.py gap   "what was not checked"  # the lookup could not look: the crew must be told
 ```
 
 **`ask` is a question that carries its own follow-through.** While it is open
@@ -71,6 +72,14 @@ The run that resumes a ticket therefore does not have to work out what the
 "yes" was for: it is told, and it cannot close without doing it. Make the hook
 find the same record on both runs (on the second, the first change has landed,
 so look for what your own question named).
+
+**`gap` is a lookup saying "I could not look".** Its data was missing, empty
+or out of date, so it has no answer, which is different from the answer being
+"none". The brief tells the agent what was not checked, not to guess, and not
+to ask the client about it. The ticket then cannot close until the agent has
+left an internal comment, so a person finds out. A scope hook that exits
+non-zero records a gap by itself: a hook that crashed has scoped nothing, and
+silence would read as "nothing else goes with this ticket".
 
 **`owe ID FIELD * "why"` means "this field must be updated", value unknown.**
 Use it when the hook knows a field has to change but the new text is the
@@ -129,7 +138,8 @@ There are two places a lookup runs:
   read as "no match". Then it tries a second source if a cheap one exists
   (ask the live platform itself). Failing that, it tells the agent what to do:
   do the ticket's own record, do not ask the client about the gap, and note
-  internally what was not checked. We learned this the expensive way. A lookup
+  internally what was not checked. Record it with `gap "what"` and the checks
+  hold the agent to that last part. We learned this the expensive way. A lookup
   with an empty list answered "no match", the checks refused a write the agent
   would have made unaided, and the agent asked the client instead: results
   were worse than with no checks at all. The lookup's `--selftest` must

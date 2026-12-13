@@ -86,7 +86,8 @@ the answer is "leave it alone". Above all, a lookup that could not look (its
 data is missing, empty or out of date) says that, in words distinct from
 "none": it tries a cheap second source such as the live platform, or tells the
 agent to do the ticket's own record, not ask the client about the gap, and note
-internally what was not checked. Its `--selftest` covers the empty source.
+internally what was not checked (`gap "what"` records it, and the ticket cannot
+close until that internal comment exists). Its `--selftest` covers the empty source.
 Follow [docs/TOOLING.md](../../../docs/TOOLING.md)
 for everything else a helper must do, `--selftest` included.
 
