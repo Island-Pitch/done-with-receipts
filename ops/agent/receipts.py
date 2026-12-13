@@ -24,6 +24,10 @@ up. It works out what the client's rules say this ticket covers and says so:
                                  they answer, the write is owed (a "no" drops it)
     reader NAME                  who the public reply is for; it must greet them
     note  TEXT                   one line for the brief: the next command, a thing to flag
+    gap   WHAT                   the lookup could not check WHAT (its data was missing or
+                                 stale). Not "none found": the ticket cannot close until an
+                                 internal comment tells the crew. A scope hook that exits
+                                 non-zero records one by itself.
 
     brief KEY                    prints all of the above for the agent, in plain words.
                                  A triage tool ends with it: a small model follows a
@@ -57,6 +61,9 @@ TOOLING = (r"\bcach(?:e|es|ed|ing)\b|\bCDN\b|\bslug\b|\bREST\b|\bAPI\b|\bTTL\b|\
 EXTRA = env("REPLY_TOOLING_WORDS")
 HINT = env("ASK_FIRST_HINT")    # one line: the lookup a fork wants tried before the agent asks
 DRAFT = env("DRAFT_MARK", "status=draft").split("=", 1)
+# Who lets a draft go live: "client" (the reply must ask for their yes) or "crew" (it goes
+# live after the crew's review; the reply says so and asks nothing).
+CREW = env("DRAFT_APPROVER", "client") == "crew"
 URL = re.compile(r"https?://[^\s\"'<>\\)\]]+")
 
 
@@ -140,7 +147,9 @@ def scope():
     hook = env("SCOPE_HOOK", f"{ROOT}/ops/queue/scope")
     if os.access(hook, os.X_OK) and not any(r.get("did") == "scoped" for r in rows()):
         add(did="scoped")
-        subprocess.run([hook, TICKET], stdout=subprocess.DEVNULL)
+        code = subprocess.run([hook, TICKET], stdout=subprocess.DEVNULL).returncode
+        if code:    # a hook that died has scoped nothing; silence would read as "nothing more to do"
+            add(did="gap", what=f"what else goes with this ticket (the scope lookup failed, exit {code})")
 
 
 def held(rs, what):
@@ -217,7 +226,7 @@ def may_say(key):
     if odd:
         refuse(f"""a link is copied, never composed. Neither the platform nor the ticket gave you: {' '.join(odd)}
   Read the record (platform-api GET, with its link field) and paste the link it returns.
-  A draft has no link a client can open: describe it, and ask for their yes.""")
+  A draft has no link a client can open: describe it, and {"say it goes live after a quick review" if CREW else "ask for their yes"}.""")
     live = {r["id"] for r in rs if r.get("did") in ("wrote", "made")} - drafts(rs)
     if live and not links and "?" not in body:
         refuse("""say where. You changed a record and the reply has no link to it, so the client has to go looking.
@@ -255,9 +264,16 @@ def may_close(key):
         refuse("finish first. Still to do before this ticket can close:\n" + "\n".join(
             f"  - record {o['id']}: {o['field']} = {o['value'].lstrip('~')}   ({o['why']})" for o in owed)
             + f"\n  Do them, or if one should not be done, say why in an internal comment and hand the ticket back: tracker transition {key} \"{HOLD}\"")
+    gaps = [r["what"] for r in rs if r.get("did") == "gap"]
+    # ponytail: any internal comment of ours counts as the crew being told, this
+    # run or an earlier one. Match its text against the gap if agents learn to post an empty one.
+    if gaps and not any(c["author"] == bot and not c["public"] for c in cs):
+        refuse("finish first. A lookup could not check:\n" + "\n".join(f"  - {g}" for g in gaps)
+               + f"\n  That is not the same as nothing being there. Do not ask the client about it."
+                 f"\n  Say in an internal comment what was not checked, so a person can look, then close {key}.")
     for i in sorted(drafts(rs)):
         refuse(f"""finish first. Record {i}, which you created, is still a {DRAFT[1]}: nobody can see it.
-  Work that is waiting for someone's yes is not done. Say what you need in a public comment (a question), then:
+  Work that is waiting for someone's yes is not done. {"Tell the client in a public comment that it goes live after the crew's review (no link), then hand it to the crew:" if CREW else "Say what you need in a public comment (a question), then:"}
     tracker transition {key} "{HOLD}" """)
     pub = [c for c in cs if c["public"]]
     if not pub or pub[-1]["author"] != bot:
@@ -283,7 +299,7 @@ def may_park(key):
         refuse(f"""tell them first. You changed the platform for {key} and are about to leave it waiting, and the client has heard nothing.
   Post ONE public comment: what you set up, in their words, and the one thing you need from them (a question).
   Then run this transition again.""")
-    if drafts(rs) and "?" not in pub[-1]["body"]:
+    if drafts(rs) and not CREW and "?" not in pub[-1]["body"]:
         refuse(f"""tell them first. You created a {DRAFT[1]} for {key} that waits on the client's yes, and your reply does not ask for it.
   Post ONE public comment that describes what you set up and ends with the question. Then run this transition again.""")
 
@@ -314,6 +330,9 @@ def brief(key):
     for q in waiting:
         out.append(f"Do NOT change record {q['id']} yet. Ask the client, in your public comment: {q['q']}\n"
                    f"  Then the ticket waits: tracker transition {key} \"{HOLD}\"  (not a closing status)")
+    out += [f"NOT CHECKED, a lookup could not answer: {r['what']}. Do not guess and do not ask the client about it. "
+            "Do this ticket's own records, and say in an internal comment what was not checked."
+            for r in rs if r.get("did") == "gap"]
     out += [r["text"] for r in rs if r.get("did") == "note"]
     if out:
         # "covers" read as the whole job: a small model did only these lines and closed
@@ -350,6 +369,7 @@ def selftest():
     d = tempfile.mkdtemp()
     FILE, TICKET = f"{d}/r.jsonl", "DESK-1"
     os.environ["SCOPE_HOOK"] = os.devnull      # a fork's real hook stays out of the selftest
+    globals()["CREW"] = False                  # ...and so does its draft setting
     state = {"cs": []}
     globals()["ticket"] = lambda key: ("swap the banner on record 1234, see https://x.test/a/", state["cs"], "bot")
 
@@ -393,6 +413,10 @@ def selftest():
     assert refused(may_park, "DESK-1"); n += 1                           # told, but the draft's yes was never asked for
     state["cs"] = [{"author": "bot", "public": True, "body": "We set up the page. OK to publish it?" + sign}]
     assert not refused(may_park, "DESK-1"); n += 1                       # asked
+    globals()["CREW"] = True
+    state["cs"] = [{"author": "bot", "public": True, "body": "We set up the page; it goes live after a quick review." + sign}]
+    assert not refused(may_park, "DESK-1"); n += 1                       # the crew approves drafts: no question owed
+    globals()["CREW"] = False
     state["cs"] = [{"author": "bot", "public": True, "body": "Done: https://x.test/a/" + sign}]
     assert refused(may_close, "DESK-1"); n += 1                          # two writes still owed
     for path, body in (("/v1/records/5678", '{"image": 77}'), ("/v1/records/1234", '{"title": "The Gala"}')):
@@ -448,6 +472,19 @@ def selftest():
                    {"author": "client", "public": True, "body": "No, leave that one."},
                    {"author": "bot", "public": True, "body": "Left as is." + sign}]
     assert not refused(may_close, "DESK-1"); n += 1                       # a no drops it
+    # a lookup that could not look: the crew is told before the ticket closes
+    FILE = f"{d}/r5.jsonl"
+    add(did="scoped"); add(did="gap", what="whether this record has a parent page (the list was empty)")
+    state["cs"] = [{"author": "bot", "public": True, "body": "Done: https://x.test/a/" + sign}]
+    assert refused(may_close, "DESK-1"); n += 1                           # client told, crew not
+    state["cs"].insert(0, {"author": "bot", "public": False, "body": "The parent page was not checked: the list was empty."})
+    assert not refused(may_close, "DESK-1"); n += 1
+    FILE = f"{d}/r6.jsonl"
+    with open(hook, "w") as f:
+        f.write("#!/bin/sh\nexit 7\n")
+    scope()
+    assert [r["what"] for r in rows() if r.get("did") == "gap"] == ["what else goes with this ticket (the scope lookup failed, exit 7)"]; n += 1
+    os.environ["SCOPE_HOOK"] = os.devnull
     FILE = f"{d}/r2.jsonl"
     state["cs"] = []
     add(did="hold", why="money")
@@ -461,7 +498,7 @@ def main(a):
         return selftest()
     verbs = {"may-write": (may_write, 2), "may-say": (may_say, 1), "may-close": (may_close, 1), "may-park": (may_park, 1),
              "saw": (saw, 3), "grant": (None, 2), "owe": (None, 4), "hold": (None, 1),
-             "may-escalate": (may_escalate, 1), "brief": (brief, 1), "ask": (None, 4), "reader": (None, 1), "note": (None, 1)}
+             "may-escalate": (may_escalate, 1), "brief": (brief, 1), "ask": (None, 4), "reader": (None, 1), "note": (None, 1), "gap": (None, 1)}
     if not a or a[0] not in verbs or len(a) - 1 != verbs[a[0]][1]:
         print(__doc__, file=sys.stderr)
         sys.exit(2)
@@ -479,6 +516,8 @@ def main(a):
         add(did="reader", name=a[1])
     elif a[0] == "note":
         add(did="note", text=a[1])
+    elif a[0] == "gap":
+        add(did="gap", what=a[1])
     elif a[0] == "owe":
         add(did="owe", id=a[1], field=a[2], value=a[3], why=a[4])
     else:
