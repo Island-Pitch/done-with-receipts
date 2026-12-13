@@ -25,7 +25,7 @@ person at a terminal is not gated, except for the reply wording.
 |---|---|---|
 | **Ask first** | `platform-api`, before any write to an existing record | the record is not one this ticket covers |
 | **Finish first** | `tracker transition` into a status in `DONE_STATUSES` | something the ticket owes is not written; a lookup could not check something and the crew has not been told in an internal comment; a question the client must answer is still open; a record the run created is still a draft; the client has not been told |
-| **Tell them first** | `tracker transition` into a status in `WAITING_STATUSES` | the run changed the platform and the client has heard nothing; it created a draft and the reply does not ask for the yes; a lookup said the client must be asked and the reply has no question |
+| **Tell them first** | `tracker transition` into a status in `WAITING_STATUSES` | the run changed the platform and the client has heard nothing; it created a draft and the reply does not ask for the yes (unless `DRAFT_APPROVER=crew`); a lookup said the client must be asked and the reply has no question |
 | **Ask, don't escalate** | `tracker transition` into a status in `ESCALATE_STATUSES` | no lookup put the ticket on hold (a question goes to the client; a blocked run hands back) |
 | **Say it plainly** | `tracker comment KEY public` | over `REPLY_MAX_WORDS` (a paragraph that asks a question is not counted); tooling words; the reader's name is missing; two or three pages changed and one has no link; a link the platform never handed over (a draft's own link included); a published change with no link to it |
 
@@ -170,6 +170,7 @@ All in `ops/agent/config.sh`:
 | `REPLY_MAX_WORDS` | `150` | word limit for a public reply; links and question paragraphs not counted |
 | `REPLY_TOOLING_WORDS` | empty | a regex of this platform's own jargon, added to the built-in list |
 | `ASK_FIRST_HINT` | empty | one line shown with an ask-first refusal: the lookup to try before asking |
+| `DRAFT_APPROVER` | `client` | who lets a draft the agent created go live. `client`: the reply must ask for their yes. `crew`: it goes live after the crew's review, so the reply says that and asks nothing. Either way the ticket cannot close while the draft is unpublished, and a draft's link is never sent |
 
 ## What a check cannot do
 

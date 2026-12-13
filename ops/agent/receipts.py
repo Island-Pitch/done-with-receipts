@@ -61,6 +61,9 @@ TOOLING = (r"\bcach(?:e|es|ed|ing)\b|\bCDN\b|\bslug\b|\bREST\b|\bAPI\b|\bTTL\b|\
 EXTRA = env("REPLY_TOOLING_WORDS")
 HINT = env("ASK_FIRST_HINT")    # one line: the lookup a fork wants tried before the agent asks
 DRAFT = env("DRAFT_MARK", "status=draft").split("=", 1)
+# Who lets a draft go live: "client" (the reply must ask for their yes) or "crew" (it goes
+# live after the crew's review; the reply says so and asks nothing).
+CREW = env("DRAFT_APPROVER", "client") == "crew"
 URL = re.compile(r"https?://[^\s\"'<>\\)\]]+")
 
 
@@ -223,7 +226,7 @@ def may_say(key):
     if odd:
         refuse(f"""a link is copied, never composed. Neither the platform nor the ticket gave you: {' '.join(odd)}
   Read the record (platform-api GET, with its link field) and paste the link it returns.
-  A draft has no link a client can open: describe it, and ask for their yes.""")
+  A draft has no link a client can open: describe it, and {"say it goes live after a quick review" if CREW else "ask for their yes"}.""")
     live = {r["id"] for r in rs if r.get("did") in ("wrote", "made")} - drafts(rs)
     if live and not links and "?" not in body:
         refuse("""say where. You changed a record and the reply has no link to it, so the client has to go looking.
@@ -270,7 +273,7 @@ def may_close(key):
                  f"\n  Say in an internal comment what was not checked, so a person can look, then close {key}.")
     for i in sorted(drafts(rs)):
         refuse(f"""finish first. Record {i}, which you created, is still a {DRAFT[1]}: nobody can see it.
-  Work that is waiting for someone's yes is not done. Say what you need in a public comment (a question), then:
+  Work that is waiting for someone's yes is not done. {"Tell the client in a public comment that it goes live after the crew's review (no link), then hand it to the crew:" if CREW else "Say what you need in a public comment (a question), then:"}
     tracker transition {key} "{HOLD}" """)
     pub = [c for c in cs if c["public"]]
     if not pub or pub[-1]["author"] != bot:
@@ -296,7 +299,7 @@ def may_park(key):
         refuse(f"""tell them first. You changed the platform for {key} and are about to leave it waiting, and the client has heard nothing.
   Post ONE public comment: what you set up, in their words, and the one thing you need from them (a question).
   Then run this transition again.""")
-    if drafts(rs) and "?" not in pub[-1]["body"]:
+    if drafts(rs) and not CREW and "?" not in pub[-1]["body"]:
         refuse(f"""tell them first. You created a {DRAFT[1]} for {key} that waits on the client's yes, and your reply does not ask for it.
   Post ONE public comment that describes what you set up and ends with the question. Then run this transition again.""")
 
@@ -409,6 +412,10 @@ def selftest():
     assert refused(may_park, "DESK-1"); n += 1                           # told, but the draft's yes was never asked for
     state["cs"] = [{"author": "bot", "public": True, "body": "We set up the page. OK to publish it?" + sign}]
     assert not refused(may_park, "DESK-1"); n += 1                       # asked
+    globals()["CREW"] = True
+    state["cs"] = [{"author": "bot", "public": True, "body": "We set up the page; it goes live after a quick review." + sign}]
+    assert not refused(may_park, "DESK-1"); n += 1                       # the crew approves drafts: no question owed
+    globals()["CREW"] = False
     state["cs"] = [{"author": "bot", "public": True, "body": "Done: https://x.test/a/" + sign}]
     assert refused(may_close, "DESK-1"); n += 1                          # two writes still owed
     for path, body in (("/v1/records/5678", '{"image": 77}'), ("/v1/records/1234", '{"title": "The Gala"}')):

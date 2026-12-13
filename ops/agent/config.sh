@@ -37,7 +37,10 @@ REPLY_MAX_WORDS="${REPLY_MAX_WORDS:-150}"
 REPLY_TOOLING_WORDS="${REPLY_TOOLING_WORDS:-}"
 # One line shown when a write is refused: the lookup to try before asking the client.
 ASK_FIRST_HINT="${ASK_FIRST_HINT:-}"
-export HOLDING_STATUS DONE_STATUSES WAITING_STATUSES ESCALATE_STATUSES REPLY_MAX_WORDS REPLY_TOOLING_WORDS ASK_FIRST_HINT
+# Who lets a draft the agent created go live: "client" (the reply must ask for their
+# yes) or "crew" (it goes live after the crew's review, and the reply asks nothing).
+DRAFT_APPROVER="${DRAFT_APPROVER:-client}"
+export HOLDING_STATUS DONE_STATUSES WAITING_STATUSES ESCALATE_STATUSES REPLY_MAX_WORDS REPLY_TOOLING_WORDS ASK_FIRST_HINT DRAFT_APPROVER
 
 # Cloud / runner
 AWS_REGION="${AWS_REGION:-us-west-2}"
