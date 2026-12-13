@@ -369,6 +369,7 @@ def selftest():
     d = tempfile.mkdtemp()
     FILE, TICKET = f"{d}/r.jsonl", "DESK-1"
     os.environ["SCOPE_HOOK"] = os.devnull      # a fork's real hook stays out of the selftest
+    globals()["CREW"] = False                  # ...and so does its draft setting
     state = {"cs": []}
     globals()["ticket"] = lambda key: ("swap the banner on record 1234, see https://x.test/a/", state["cs"], "bot")
 
