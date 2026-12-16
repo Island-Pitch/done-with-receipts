@@ -31,8 +31,14 @@ ECR_REPO="${ECR_REPO:-client/${AGENT_NAME}}"
 # "Runtime exited" — the architecture is named nowhere in the log. image-smoke.sh
 # asserts this, which is the only place the mismatch is ever stated out loud.
 AGENT_IMAGE_ARCH="${AGENT_IMAGE_ARCH:-arm64}"
+# Which agent does the work. Measure before you change these: docs/BENCHMARK.md.
 # shellcheck disable=SC2034  # read by the scripts that source this file
 MODEL="${AGENT_MODEL:-claude-opus-5}"
+# shellcheck disable=SC2034
+AGENT_HARNESS="${AGENT_HARNESS:-claude}"
+# Empty = Anthropic. Else a server speaking its Messages API; ticket text goes there.
+# shellcheck disable=SC2034
+AGENT_BASE_URL="${AGENT_BASE_URL:-}"
 
 # Budget. The ceiling itself is NOT configurable — it is a platform maximum.
 # These only carve it up. See docs/ARCHITECTURE.md §6.

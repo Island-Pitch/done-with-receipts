@@ -28,7 +28,8 @@ question is never "can the agent be talked into something?" (assume it can) but
 | Layer | What it does | Where |
 |---|---|---|
 | **Allow list** | The agent's Bash is seven commands by bare name: `tracker`, `triage`, `preflight`, `platform-api`, `purge`, `progress`, `knowledge`. No `cat`, `curl`, `ssh`, `git`, `gh`, `sed`, `find`, `date`, `ls`. File reads go through Read/Grep/Glob, scoped to the working copy | `ops/agent/claude-settings.json` |
-| **Default permission mode** | Under `claude -p` anything not allowed is refused, because nobody can answer a prompt. `acceptEdits` is deliberately not used: it approves any edit in the working directory | `ops/agent/entrypoint.sh` |
+| **Default permission mode** | Under `claude -p` anything not allowed is refused, because nobody can answer a prompt. `acceptEdits` is deliberately not used: it approves any edit in the working directory | `ops/agent/launch.sh` |
+| **Only a gated harness runs live** | The allow list and the guard hook are Claude Code's. A harness that reads neither is refused outside the benchmark | `ops/agent/launch.sh` |
 | **Two trees** | The tools run from `AGENT_TOOLS`: the read-only image on Lambda, a root-owned copy on Actions. The agent works in `/tmp/repo` and may write only its `wiki/`. Nothing it writes is ever something it runs | `entrypoint.sh`, `bin/` |
 | **Fresh working copy** | Rebuilt from the image on every invocation, without `.git`, `.env` or the interactive settings, so one run (or one injected run) can't leave anything for the next | `entrypoint.sh` |
 | **Pinned PATH and env** | `bin/` from the tools tree first; no relative PATH entries; `ENV_FILE=/dev/null`; only `--settings` and project settings load | `entrypoint.sh` |
@@ -88,6 +89,8 @@ We'd rather you read this here than in a launch-day comment.
 
 ## What leaves your accounts
 
-Ticket text and comments go to the model provider as the agent's context. The
+Ticket text and comments go to the model provider as the agent's context:
+Anthropic, or the server named in `AGENT_BASE_URL`, which then gets no Claude
+credential. The
 tools call your tracker, your platform and GitHub. Nothing else is sent
 anywhere.

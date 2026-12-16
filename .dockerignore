@@ -19,6 +19,8 @@ outputs
 # container that performs real writes. Exclude harnesses explicitly, not merely
 # leave them unused — one stray PATH or PYTHONPATH is all it takes.
 ops/agent/harness
+# The benchmark is the answer key to the agent's own exam.
+ops/bench
 
 .env
 *.env

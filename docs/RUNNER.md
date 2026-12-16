@@ -12,7 +12,7 @@ One image, two targets, one skill.
              └────────────────────────────────────────────────────┘
                                    │
                                    ▼  both call
-                        entrypoint.sh → claude -p "/ticket-queue <KEY>"
+                        entrypoint.sh → launch.sh "/ticket-queue <KEY>"
 ```
 
 The target is chosen by the function's image config, **not by a separate build**
@@ -43,7 +43,8 @@ single-ask traffic it handles well.
 | File | Role |
 |---|---|
 | `ops/agent/Dockerfile` | one image, both targets. Read its comments — every `ENV` and `RUN` there is a bug that already happened |
-| `ops/agent/entrypoint.sh` | freshness, writable checkout, push probe, **credential preflight**, then `claude -p` |
+| `ops/agent/entrypoint.sh` | freshness, writable checkout, push probe, **credential preflight**, then `launch.sh` |
+| `ops/agent/launch.sh` | which harness, model and model server; shared with the benchmark ([BENCHMARK.md](BENCHMARK.md)) |
 | `ops/agent/lambda-bootstrap.sh` | ~40 lines of `curl` against the Runtime API, instead of a native runtime client |
 | `ops/agent/lambda-run.sh` | the orchestrator: secrets, self-test, pick a ticket, retry guard, budget, outcome |
 | `ops/agent/dispatch.py` | the HTTP front door. Validates the shared secret, fires the agent async, returns 202 |
@@ -200,7 +201,7 @@ Three things have to reach the result object, because nothing else reports them:
  "detail":"completed"}
 ```
 
-- `auth` — which credential paid. Set in **one** place, so no exit path omits it.
+- `auth` — which credential paid (`local` = your own model server). Set in **one** place, so no exit path omits it.
 - `can_push` — the *probed* capability, not the token's presence.
 - `usage` — written turn by turn to a file, so **a killed run still reports what
   it spent** (`"complete": false`). Embedded as an object, not a string, so a log
