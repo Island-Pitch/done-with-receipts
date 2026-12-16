@@ -234,13 +234,17 @@ fi
 # labelled `ok`, and a blind tick reported "queue empty": the exact incident
 # this repo exists for, reproduced by its own runner. Now the runner checks
 # before it sweeps, picks or starts the agent, and a blind run is `degraded`.
+degraded_unrun () {  # degraded_unrun <verb> <rc> [mode]
+  local why
+  [ "$2" -eq 3 ] && why="tracker-visibility=BLIND (zero tickets visible)" || why="tracker $1 failed (exit $2)"
+  say "::error:: $why. Nothing swept, nothing claimed, the agent was not started."
+  result degraded "${3:-}" "$why; treat this run as UNRUN, not as an empty queue"
+  exit 0
+}
 tracker count >/dev/null 2>&1; RC_SIGHT=$?
 if [ "$RC_SIGHT" -ne 0 ]; then
   MODE="$(printf '%s' "$EVENT" | jq -r 'if .sweep == true then "sweep" else (.ticket // "") end' 2>/dev/null)"
-  [ "$RC_SIGHT" -eq 3 ] && WHY="tracker-visibility=BLIND (zero tickets visible)" || WHY="tracker count failed (exit $RC_SIGHT)"
-  say "::error:: positive control failed: $WHY. Nothing swept, nothing claimed, the agent was not started."
-  result degraded "$MODE" "$WHY; treat this run as UNRUN, not as an empty queue"
-  exit 0
+  degraded_unrun count "$RC_SIGHT" "$MODE"
 fi
 
 # ── Sweep mode ────────────────────────────────────────────────────────────────
@@ -289,7 +293,9 @@ else
   # docs/ATLASSIAN.md §Queue status semantics for why each status is in or out.
   # ⚠️ Omitting the handed-back status is INVISIBLE: the run reports "queue
   # empty" and exits 0, which looks identical to a genuinely idle queue.
-  TICKET="$(CLAIMABLE_STATUSES="$CLAIMABLE_STATUSES" tracker claimable | head -1)"
+  CLAIMABLE="$(CLAIMABLE_STATUSES="$CLAIMABLE_STATUSES" tracker claimable)"; RC_CLAIM=$?
+  [ "$RC_CLAIM" -eq 0 ] || degraded_unrun claimable "$RC_CLAIM"
+  TICKET="${CLAIMABLE%%$'\n'*}"
 
   # ── Fallback: a reply we have not answered ──────────────────────────────────
   # Status alone cannot see a CONVERSATION. A comment changes no status, so a
@@ -312,9 +318,10 @@ else
   # double-post a client-visible comment.
   if [ -z "$TICKET" ]; then
     say "nothing claimable by status — checking for unanswered replies"
+    RECENT="$(tracker recent 14)"; RC_RECENT=$?
+    [ "$RC_RECENT" -eq 0 ] || degraded_unrun recent "$RC_RECENT"
     NOW_EPOCH="$(date +%s)"
-    TICKET="$(tracker recent 14 \
-      | while IFS=$'\t' read -r k st upd; do
+    TICKET="$(while IFS=$'\t' read -r k st upd; do
           [ -z "$k" ] && continue
           if [ "$st" = "In progress" ]; then
             U="$(date -d "$upd" +%s 2>/dev/null || echo 0)"
@@ -326,7 +333,7 @@ else
           grep -qxF "$BOT_ACCOUNT_ID" <<<"$AUTHORS" || continue       # not our work
           [ "$(printf '%s\n' "$AUTHORS" | tail -1)" = "$BOT_ACCOUNT_ID" ] && continue  # we spoke last
           echo "$k"; break
-        done | head -1)"
+        done <<<"$RECENT")"
     if [ -n "$TICKET" ]; then
       ST="$(tracker status "$TICKET" 2>/dev/null || echo '?')"
       say "resuming $TICKET ($ST) — it has a reply we have not answered"
