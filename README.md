@@ -2,10 +2,13 @@
 
 *by [Island Pitch](https://islandpitch.com)*
 
-**Your agent says "done". The runner checks the receipt.** A receipt here is
-the system of record read back after the run (the ticket, the page, the
-comment), never the agent's own summary. It is not a cryptographic signature;
-nothing in this repo signs anything.
+**Your agent says "done". The runner asks for the receipt.** A receipt here is
+a logged record a person can check against the system of record (a ticket key,
+a record id, a URL), never the agent's closing summary. The agent's procedure
+re-reads each write; the runner re-reads a ticket's status after a partial or
+failed run, and does not yet re-read every record after a clean one. So `ok`
+means "a checkable record was logged", not "verified". It is not a
+cryptographic signature; nothing in this repo signs anything.
 
 IP Bot is the [Island Pitch](https://islandpitch.com) crew's automation
 watchdog. Its whole job is fighting **The Mundane**: the busywork, the shiny
@@ -65,7 +68,8 @@ than a crash, because a crash is visible.
 A production pattern for agents that touch real customer work, built on one
 rule: **the agent cannot claim success without evidence.** It is free to say
 *"I couldn't"*, *"I got three of seven"*, or *"I can't verify this"* — and
-structurally unable to say *"I did"* when it didn't.
+unable to get `ok` for *"I did"* with nothing logged to check. It can still log a line that is wrong;
+closing that needs the runner to re-read each record, which isn't built.
 
 The payoff is narrow and worth stating plainly: **work you don't have to
 re-check by hand.** That is the difference between an agent that saves time and
@@ -78,10 +82,10 @@ reasoning. Capability was never what blocked production. Trust was.
 
 | Most agent stacks | This pattern | Why you care |
 |---|---|---|
-| Guardrails in the prompt: *"always verify your work"* | Guardrails in the **tools**. A helper that can't prove its write landed exits non-zero | Prompted self-checking fails under load and you can't audit it. A non-zero exit is a fact |
+| Guardrails in the prompt: *"always verify your work"* | Guardrails in the **tools**. An illegal move, an unknown argument or an unverifiable purge exits non-zero | Prompted self-checking fails under load and you can't audit it. A non-zero exit is a fact |
 | Warns you when something looks wrong | **Refuses.** A clean exit with no recorded write is reported as `unverified`, never `ok`; the runner decides the outcome, not the model | A warning in a log nobody reads is not a control |
 | The agent decides whether it succeeded | The **runner** classifies the outcome, from outside | Nothing self-reports its own grade |
-| "Nothing to do" is an answer | A zero result must first prove the query **can see anything** | This is the single most expensive silent failure in agent ops |
+| "Nothing to do" is an answer | A zero result must first prove the query **can see anything** | This was our most expensive silent failure |
 | Retries on failure | A **retry guard** escalates to a human after N identical failures | The third identical attempt learns nothing and bills you for it |
 | All-or-nothing task completion | **Deliberate partial** is a success: finish some, hand the rest on with a log the next run trusts | Bounded progress every run beats one attempt that keeps losing |
 | Knowledge in prompts and per-machine memory | Knowledge **committed to the repo**, reviewed, with a fast lane for notes | Memory that dies with a laptop isn't an asset |
@@ -266,15 +270,15 @@ grep -rn 'TIER-2' .         # keep the shape, replace the parts
 |---|---|---|
 | **1 — table stakes** | Any competent build arrives here. Replace freely, nothing is lost. | one invocation per ticket, concurrency 1, OIDC deploy role, self-test + rollback, secrets from a store |
 | **2 — good practice** | Rare rather than novel. The shape matters; our implementation may be worse than yours. | the channel ladder, procedure-as-tool, one definition of the work, **the permission sandbox** (a credential broker or a real policy engine beats it), **resume** (durable execution beats it) |
-| **3 — load-bearing** | Strip it and the agent starts reporting work it did not do. This is why the repo exists. | §0 and its four rules, the preflight **positive control**, refuse-don't-warn in every write helper, the runner owning outcome classification, the runner routing money and outages to a person before the agent starts, the sweeps existing at all, the participants check, the crew-voice gate, committed-not-remembered knowledge |
+| **3 — load-bearing** | Strip it and the agent starts reporting work it did not do. This is why the repo exists. | §0 and its four rules, the preflight **positive control**, refuse-don't-warn in the tracker and purge helpers, the runner owning outcome classification, the runner routing money and outages to a person before the agent starts, the sweeps existing at all, the participants check, the crew-voice gate, committed-not-remembered knowledge |
 
 Tier 3 is not a style preference. Published measurements put false success at
 **45–48% of all agent failures** on two τ²-bench domains and **75.8%** of
 failures among AppWorld agents that make explicit status claims, find that
-**reasoning models are no protection and LLM judges cannot see it**, that a
+**reasoning models are no protection and an LLM judge reading the transcript is a weak detector**, that a
 **checklist, a reviewer model or a judge each leaves over 70% of answers wrong**
 after a silent tool failure, and that a **warning** from a check leaves ~70% of
-wrong answers wrong where **enforcement** leaves ~2%. These are benchmark
+answers wrong where **enforcement** leaves ~2%, mostly by abstaining. These are benchmark
 results from preprints, not production rates. The citations are in **[docs/PRIOR-ART.md](docs/PRIOR-ART.md)**,
 along with the places this design is deliberately weaker than the state of the
 art and what to use instead.
