@@ -228,6 +228,21 @@ if [ "$(printf '%s' "$EVENT" | jq -r '.selftest // empty' 2>/dev/null)" = "true"
   exit 0
 fi
 
+# ── Positive control, on EVERY real run ───────────────────────────────────────
+# LOAD-BEARING: this used to run only in the self-test above, and on real runs
+# was a step the skill TOLD the agent to take. So a blind sweep exited 0 and was
+# labelled `ok`, and a blind tick reported "queue empty": the exact incident
+# this repo exists for, reproduced by its own runner. Now the runner checks
+# before it sweeps, picks or starts the agent, and a blind run is `degraded`.
+tracker count >/dev/null 2>&1; RC_SIGHT=$?
+if [ "$RC_SIGHT" -ne 0 ]; then
+  MODE="$(printf '%s' "$EVENT" | jq -r 'if .sweep == true then "sweep" else (.ticket // "") end' 2>/dev/null)"
+  [ "$RC_SIGHT" -eq 3 ] && WHY="tracker-visibility=BLIND (zero tickets visible)" || WHY="tracker count failed (exit $RC_SIGHT)"
+  say "::error:: positive control failed: $WHY. Nothing swept, nothing claimed, the agent was not started."
+  result degraded "$MODE" "$WHY; treat this run as UNRUN, not as an empty queue"
+  exit 0
+fi
+
 # ── Sweep mode ────────────────────────────────────────────────────────────────
 # {"sweep":true} runs the skill with NO ticket argument — the queue-wide pass.
 #

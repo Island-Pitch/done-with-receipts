@@ -34,7 +34,7 @@ never an empty success. Bodies are read from **stdin**, never from a path.
 | Verb | Prints | Notes |
 |---|---|---|
 | `whoami` | the bot's account id | the id, not a display name: names can be copied |
-| `count` | tickets visible in the desk project, unfiltered (cap 50) | the **positive control**. Zero means *blind*, not *idle* |
+| `count` | tickets visible in the desk project, unfiltered (cap 50) | the **positive control**. Zero means *blind*, not *idle*: it prints `0` and exits 3, and `claimable` and `recent` refuse the same way |
 | `claimable` | keys assigned to the bot in a status listed in `CLAIMABLE_STATUSES`, oldest first | one per line |
 | `recent DAYS` | `KEY<TAB>status<TAB>updated` for tickets updated in the last DAYS | includes closed tickets: clients reply to closure emails |
 | `get KEY` | JSON: `key type project summary description status assignee reporter participants created updated` | `description` as plain text; people as account ids |

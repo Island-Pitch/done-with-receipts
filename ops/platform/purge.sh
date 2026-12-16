@@ -14,6 +14,10 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$ROOT/ops/lib/envfile.sh"
 . "$ROOT/ops/agent/config.sh"
+# Refuse anything that is not exactly one URL. `purge.sh --dry-run` used to take
+# the flag as the URL and run the REAL purge (docs/TOOLING.md §4).
+{ [ $# -le 1 ] && [[ ${1:-https://} =~ ^https?:// ]]; } \
+  || { echo "usage: purge.sh [url-to-verify]   (got: $*)" >&2; exit 2; }
 URL="${1:-$PLATFORM_BASE}"
 
 # Most platforms layer several caches and clearing one is not clearing the rest.
