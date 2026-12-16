@@ -43,7 +43,7 @@ say() { [ "$JSON" = 0 ] && echo "$@"; return 0; }
 # system without SEEING it (Jira, for one, answers that with 200 and an empty
 # list), so every sweep this run would report "nothing to do" while blind.
 JIRA=false
-N="$("$ROOT/ops/tracker/tracker" count 2>/dev/null)" || N=""
+N="$("$ROOT/ops/tracker/tracker" count 2>/dev/null)" || :   # blind exits 3 but still prints 0
 case "$N" in
   ''|*[!0-9]*) JIRA_WHY="tracker count failed (credentials, network, or adapter) — nothing can run or report" ;;
   0) JIRA_WHY="positive control FAILED — the desk project returned 0 tickets. Treat every sweep as UNRUN, not empty." ;;

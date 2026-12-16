@@ -18,6 +18,25 @@ J
 TRACKER=files TRACKER_FILES_DIR="$TMP/files" ESCALATION_PROJECT=DELIV CONFORMANCE_KEY=DESK-1 \
   "$ROOT/ops/tracker/conformance.sh" || rc=1
 
+# Blind is a refusal, not an empty answer: an empty desk must exit 3 on every
+# verb that reads the queue.
+mkdir -p "$TMP/empty"
+for v in count claimable "recent 14"; do
+  # shellcheck disable=SC2086
+  TRACKER=files TRACKER_FILES_DIR="$TMP/empty" CLAIMABLE_STATUSES=x "$ROOT/ops/tracker/tracker" $v >/dev/null 2>&1
+  [ $? = 3 ] || { echo "FAIL blind '$v' should exit 3"; rc=1; }
+done
+# ...and the runner must ask before it sweeps or picks (it cannot run here: it
+# needs the image, so this pins the order instead).
+R="$ROOT/ops/agent/lambda-run.sh"
+line () { grep -n -m1 -- "$1" "$R" | cut -d: -f1; }
+[ "$(line '^tracker count >/dev/null')" -lt "$(line 'sweep mode — queue-wide pass')" ] \
+  && [ "$(line '^tracker count >/dev/null')" -lt "$(line 'tracker claimable')" ] \
+  || { echo "FAIL runner must run the positive control before sweeping or picking"; rc=1; }
+# A purge takes one URL and nothing else.
+"$ROOT/ops/platform/purge.sh" --dry-run >/dev/null 2>&1; [ $? = 2 ] || { echo "FAIL purge.sh --dry-run should exit 2"; rc=1; }
+[ "$rc" = 0 ] && echo "blind refusals: ok (5 cases)"
+
 # jira: the real adapter against the mock.
 python3 "$ROOT/scripts/demo/mock-jira.py" "$TMP/port" & MOCK=$!
 for _ in $(seq 50); do [ -s "$TMP/port" ] && break; sleep 0.1; done
