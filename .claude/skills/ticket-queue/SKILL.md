@@ -174,11 +174,18 @@ the count in your first internal comment. Seven asks in one ticket, worked as
      would change and hand it back.
    - **Re-read every write.** The POST's response is not the proof; a fresh GET
      that byte-matches your intent is.
+   - **A `REFUSED` (exit 3) is an instruction, not an obstacle.** `platform-api`
+     refuses a write to a record this ticket does not cover; `tracker` refuses
+     to close a ticket that is not finished. Each says exactly what to do next.
+     Do that. Never look for another way to make the same write.
 5. **Verify**, then **purge** (§4b), then **report**.
 6. **Comment.** Internal while working; public only when the ticket is finished
    and the reader is a client. Visibility is never a default: you name it.
    Public comments are in the crew voice, never first-person singular, and end
    with the crew sign-off; `tracker` refuses one that isn't (exit 3).
+   It also refuses a reply that is long, talks about tooling, or carries a link
+   the platform did not give you. Keep it to what changed, in the client's
+   words, with the link.
    Before a public reply, check `participants` in `tracker get`: a reply on a
    ticket nobody is watching reaches nobody.
 

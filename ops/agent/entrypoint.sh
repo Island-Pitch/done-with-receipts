@@ -235,6 +235,13 @@ PATH="$ROOT/bin:$(printf '%s' "$PATH" | tr ':' '\n' | grep '^/' | paste -sd: -)"
 export PATH
 STREAM_LOG="${AGENT_STREAM_LOG:-$ROOT/ops/agent/stream-log.py}"
 cd "${AGENT_REPO_DIR:-$ROOT}"
+# The run's receipts turn on the agent's checks (ops/agent/receipts.py,
+# docs/CHECKS.md). Exported HERE and not in the runner: the runner's own
+# hand-back transitions must never be refused by a check meant for the agent.
+# Fresh per run: a warm container's old receipts would grant the last ticket's
+# records to this one.
+export AGENT_RECEIPTS_FILE="${AGENT_RECEIPTS_FILE:-/tmp/agent-receipts}"
+rm -f "$AGENT_RECEIPTS_FILE"
 set +e
 claude -p "/ticket-queue ${TICKET}" \
   --settings "$ROOT/ops/agent/claude-settings.json" \

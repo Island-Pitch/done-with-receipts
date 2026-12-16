@@ -135,6 +135,20 @@ Add every page you create to `wiki/index.md` as you go. `make wiki-verify`
 fails on drift; an agent reads the index first and stops there, so a page
 missing from it does not exist.
 
+## 7b. Turn the wiki's rules into checks
+
+A wiki page that says "the series page always carries the next date's artwork"
+is knowledge. It becomes behaviour only when a tool acts on it. Run the
+`build-checks` skill (`.claude/skills/build-checks/SKILL.md`) once the wiki has
+its first pages: it reads the wiki, the incident log and the completed tickets,
+and writes the client's lookups, starting with the scope hook
+`ops/queue/scope`. Those feed the four checks every run goes through: ask
+first, finish first, tell them first, say it plainly ([CHECKS.md](CHECKS.md)).
+
+Do this before the first watched ticket, and again after every incident. A
+lesson that only reaches the wiki is a sentence, and sentences are the part
+agents drop.
+
 ## 8. Image, secrets, self-test — in that order
 
 ```bash

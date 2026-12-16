@@ -118,6 +118,15 @@ case "$(printf %s "$METHOD" | tr '[:lower:]' '[:upper:]')" in
      case "$BODY" in ''|'{}') echo "$METHOD with an empty body — refusing" >&2; usage; exit 2 ;; esac ;;
 esac
 
+# Ask first. Unattended, a write lands only on a record the ticket covers: one
+# it names, one a lookup tool granted, or one this run created. Everything else
+# is a question for the client, and the refusal says how to ask it. docs/CHECKS.md.
+RECEIPTS="$ROOT/ops/agent/receipts.py"
+case "$(printf %s "$METHOD" | tr '[:lower:]' '[:upper:]')" in
+  GET|HEAD|OPTIONS) ;;
+  *) python3 "$RECEIPTS" may-write "$METHOD" "$RPATH" || exit 3 ;;
+esac
+
 # `.env` first; an interactive credential store is OPERATOR-PRESENT ONLY and is
 # deliberately not reached for here (CLAUDE.md § channel order). `|| true` would
 # belong on such a lookup: under set -e a missing binary ends the script before
@@ -145,4 +154,7 @@ case "$CODE:$RPATH" in
         '[$sent | keys[]] - [$got | keys[]] | join(", ")' 2>/dev/null)" || true
       [ -z "${MISSING:-}" ] || echo "WARNING: the reply shows no such field: $MISSING. It may not exist; re-read the record before calling this done." >&2 ;;
 esac
-case "$CODE" in [123][0-9][0-9]) exit 0 ;; *) exit 1 ;; esac
+case "$CODE" in
+  [123][0-9][0-9]) python3 "$RECEIPTS" saw "$METHOD" "$RPATH" "$BODY" <<<"$OUT" || true; exit 0 ;;
+  *) exit 1 ;;
+esac

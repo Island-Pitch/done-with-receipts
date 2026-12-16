@@ -42,6 +42,9 @@ demo: ## The three outcomes that matter, against a mock Jira, no accounts needed
 demo-gif: ## Re-render docs/demo.gif from the real `make demo` output (needs Pillow)
 	@python3 scripts/demo/gif.py
 
+receipts-test: ## Self-test the four checks: ask first, finish first, tell them first, say it plainly
+	@ops/agent/receipts.py --selftest
+
 guard-test: ## Self-test the agent's guard hook against its attack cases
 	@scripts/hooks/guard-secrets.py --selftest
 
@@ -105,5 +108,5 @@ wiki-sync-dry: ## Preview what wiki-sync would write
 check-whitelabel: ## Fail if a client identifier has leaked into this repo
 	@scripts/check-whitelabel.sh
 
-test: triage-test progress-test guard-test platform-test tracker-test wiki-verify check-whitelabel ## Everything that runs without credentials
+test: triage-test progress-test receipts-test guard-test platform-test tracker-test wiki-verify check-whitelabel ## Everything that runs without credentials
 	@echo "all local checks passed"
