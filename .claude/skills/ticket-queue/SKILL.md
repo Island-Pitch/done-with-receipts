@@ -20,9 +20,9 @@ Called bare → the sweeps and the full queue.
 
 > **LOAD-BEARING.** Published measurements: false success is 45–48% of agent
 > failures on two benchmark domains and 75.8% among agents that make status
-> claims, and checklists, reasoning models and "verify your writes"
-> instructions were all tested and found insufficient — so the four rules below
-> are the floor, not the belt-and-braces. [docs/PRIOR-ART.md](../../../docs/PRIOR-ART.md) §1.
+> claims; reasoning models were no protection, and after a silent tool failure
+> a checklist, a reviewer model or an LLM judge each left over 70% of answers
+> wrong — so the four rules below are the floor, not the belt-and-braces. [docs/PRIOR-ART.md](../../../docs/PRIOR-ART.md) §1.
 
 **The agent reports work as done that was never done.** Not malice — a lookup
 that matched nothing reads exactly like a queue with nothing in it. Four rules,
