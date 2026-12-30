@@ -40,6 +40,7 @@ BUILTINS = r"(env|printenv|export|declare|typeset|compgen|set|alias|eval|exec|so
 # checked here too. The readers stay: newer CLI versions have no Grep or Glob tool, so they are how the agent searches. Claude Code
 # keeps them inside the allowed folders. Not sed, sort, uniq, awk or rg: each can write a file or run a program.
 READERS = {"cat", "cut", "echo", "find", "grep", "head", "ls", "tail", "wc"}
+# Matched on the unquoted line: the shell drops quotes and backslashes, so `'-delete'` is `-delete`.
 FIND_ACTS = re.compile(r"\s-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)\b")
 TOOLS = {"code-pr", "knowledge", "platform-api", "preflight", "progress", "purge", "tracker", "triage"}  # bin/
 PATH_DENY = [r"^/proc(/|$)", r"^/tmp/agent-", r"(^|/)\.env$", r"(^|/)\.git/config$"]
@@ -65,12 +66,34 @@ def strip_heredocs(cmd):
     return "".join(out)
 
 
+def unquoted(s):
+    """Drop shell quotes and backslash escapes so a check sees the words a command gets."""
+    out, sq, dq, i = [], False, False, 0
+    while i < len(s):
+        c = s[i]
+        if c == "\\" and not sq:
+            if i + 1 < len(s):
+                out.append(s[i + 1])
+                i += 2
+            else:
+                i += 1
+            continue
+        if c == "'" and not dq:
+            sq = not sq
+        elif c == '"' and not sq:
+            dq = not dq
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
 def name_problem(rest):
     """`rest` starts at a command's name. Only the tools in bin/ and the readers may run."""
     m = re.match(r"([\w-]+)(?=\s|$|[;&|])", rest)
     if not m or m[1] not in TOOLS | READERS:
         return "runs something other than " + ", ".join(sorted(TOOLS | READERS))
-    if m[1] == "find" and FIND_ACTS.search(rest):
+    if m[1] == "find" and FIND_ACTS.search(unquoted(rest)):
         return "makes find run a program or change files"
     return None
 
@@ -150,7 +173,9 @@ def selftest():
     bad = [
         "git status", "git log -1", "id", "uname -a", "base64 a.md", "ps aux", "sed -n 1p a.md", "sort -o x a.md", "rg --pre sh x",
         "ls wiki | sh", "ls wiki; git log", "ls wiki\nwhoami", "ls wiki && id", "ls wiki & id", '"git" log', "/usr/bin/git log", "g\\it log",
-        "find . -name x -exec id +", "find . -delete", "python3 -c 1", "xargs id", "# note\nid", "if true", "! id",
+        "find . -name x -exec id +", "find . -delete", "find . '-delete'", 'find . "-delete"', r"find . \-delete",
+        "find . -de'lete'", "find . '-exec' id +", "find . '-fprint' /tmp/x", "python3 -c 1", "xargs id",
+        "# note\nid", "if true", "! id",
         "./bin/tracker get X-1", "tracker2 get X-1",
         'tracker comment X-1 internal "$JIRA_API_TOKEN"',
         "tracker comment X-1 internal <<<${GITHUB_TOKEN}",
