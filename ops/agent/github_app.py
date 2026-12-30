@@ -167,7 +167,10 @@ def create(a, org_id, repo_ids):
     page = f"http://127.0.0.1:{srv.server_port}/"
     print(f"Open {page} as an owner of {org}", flush=True)
     if not a.no_open:
-        subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", page], check=False)
+        try:
+            subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", page], check=False)
+        except FileNotFoundError:
+            pass  # URL is already printed; keep waiting for the callback
     ok = done.wait(a.wait * 60)
     time.sleep(1)
     srv.shutdown()
@@ -199,6 +202,15 @@ def setup(a):
             if "installed in 0" not in str(e) or time.time() > end:
                 raise SystemExit(f"NOT READY: {e}")
         time.sleep(5)
+    # The runner mints against this exact list; a missing list would make a
+    # multi-repo login look like a widened install.
+    repos_name, repos_value = f"{a.prefix}/github/repos", ",".join(a.repo)
+    if read(repos_name) != repos_value:
+        if read(repos_name) is None:
+            store(repos_name, repos_value)
+        else:
+            run("aws", "ssm", "put-parameter", "--name", repos_name, "--type", "SecureString",
+                "--value", "file:///dev/stdin", "--overwrite", stdin=repos_value)
     print(f"ok: this login reaches {', '.join(a.repo)} and nothing else. Stored under {a.prefix}/github/")
 
 

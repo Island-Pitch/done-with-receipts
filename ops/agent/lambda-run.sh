@@ -86,6 +86,7 @@ OPTIONAL = {
 # The GitHub App made for this client alone (ops/agent/github_app.py). The private key stays
 # in this process: only the one-hour token made from it reaches the environment.
 APP = [f"{p}/github/app-id", f"{p}/github/app-private-key"]
+REPOS = f"{p}/github/repos"
 names = list(REQUIRED)
 found = {x["Name"]: x["Value"] for x in
          ssm.get_parameters(Names=names, WithDecryption=True)["Parameters"]}
@@ -100,21 +101,32 @@ try:
 except Exception:
     pass
 repo = os.environ["AGENT_GITHUB_REPO"]
+# Missing names come back in InvalidParameters, not as an exception. An exception
+# means the store could not be read, not that the app is absent.
+app_unreadable = False
 try:
-    app = {x["Name"]: x["Value"] for x in ssm.get_parameters(Names=APP, WithDecryption=True)["Parameters"]}
+    got = {x["Name"]: x["Value"] for x in
+           ssm.get_parameters(Names=APP + [REPOS], WithDecryption=True)["Parameters"]}
 except Exception as e:
-    app = {}
+    got = {}
+    app_unreadable = True
     print(f"::warning:: could not read the GitHub login: {e}", file=sys.stderr)
-if app and repo:
-    # An app that reaches any other repository is refused, and the shared token
-    # is dropped too: falling back to it would undo the refusal.
+app = {k: got[k] for k in APP if k in got}
+if app or app_unreadable:
+    # Drop the shared token whenever this client has its own login, whenever the
+    # repository is blank (PRs disabled), and whenever the login could not be
+    # read. Falling back to the shared token would undo a refusal, and a store
+    # error must not hand this run a credential that can reach other clients.
     found.pop(f"{p}/github/token", None)
-    try:
-        import github_app
-        found[f"{p}/github/token"] = github_app.token(app[APP[0]], app[APP[1]], [repo])
-        print(f"export GITHUB_TOKEN_PROVED_FOR='{repo}'")
-    except Exception as e:
-        print(f"::warning:: no GitHub access this run: {e}", file=sys.stderr)
+    if app and repo:
+        try:
+            import github_app
+            allowed = [r for r in got.get(REPOS, repo).split(",") if r]
+            found[f"{p}/github/token"] = github_app.token(
+                app[APP[0]], app[APP[1]], allowed, only=repo)
+            print(f"export GITHUB_TOKEN_PROVED_FOR='{repo}'")
+        except Exception as e:
+            print(f"::warning:: no GitHub access this run: {e}", file=sys.stderr)
 for name, var in list(REQUIRED.items()) + list(OPTIONAL.items()):
     if name in found:
         v = found[name].replace("'", "'\"'\"'")
