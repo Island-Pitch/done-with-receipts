@@ -50,6 +50,7 @@ platform-test: ## What platform-api sends and refuses, against a stub curl
 
 github-login-test: ## The GitHub login refuses any reach beyond its one repository
 	@python3 ops/agent/github_app.py selftest
+	@python3 ops/agent/test_github_login.py
 
 tracker-test: ## The tracker contract's conformance test, on the files AND Jira adapters
 	@scripts/tracker-conformance.sh

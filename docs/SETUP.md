@@ -356,8 +356,10 @@ widens the app, the agent stops pushing and says why. The app has no `workflows`
 permission, so GitHub refuses any push that edits `.github/workflows`.
 
 An agent that works in two of the client's repositories (say, code and wiki) gets
-one app for both: repeat `--repo`, pass the full list to `github_app.token()`, and
-use `only=` so each token still reaches one repository.
+one app for both: run `github_app.py setup` by hand and repeat `--repo`. The list is
+stored, runs and deploys check against it, and a run's token still reaches only
+`AGENT_GITHUB_REPO`. To drop a repository later, remove it from the app on GitHub,
+delete the stored `github/repos` parameter, and run setup again.
 
 **Check what a pull request sets off in each repository before you allow it.** A
 wiki lane that merges Markdown by itself would publish text that came from a
