@@ -224,6 +224,9 @@ fi
 # is not allowed is refused, because nobody is there to answer the prompt. The
 # allow list in claude-settings.json is the whole of what the agent can do.
 #
+# --tools: the CLI ships others (Monitor runs shell commands and the guard hook
+# never sees them), so only the ones the agent needs exist in this run.
+#
 # stream-json, not the default text output: text mode printed nothing until the
 # agent finished, so a run killed at the ceiling left an empty log, and no mode
 # recorded tokens. See ops/agent/stream-log.py.
@@ -246,6 +249,7 @@ set +e
 claude -p "/ticket-queue ${TICKET}" \
   --settings "$ROOT/ops/agent/claude-settings.json" \
   --setting-sources project \
+  --tools "Agent,Task,Bash,Read,Glob,Grep,Edit,Write" \
   --model "$MODEL" \
   --output-format stream-json --verbose \
   | python3 "$STREAM_LOG"
