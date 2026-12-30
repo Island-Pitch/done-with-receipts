@@ -1,6 +1,7 @@
 # bin/: the agent's whole toolbox
 
-The unattended agent may run exactly these commands, by bare name
+Besides a few read-only commands (`scripts/hooks/guard-secrets.py`), the
+unattended agent may run exactly these, by bare name
 (`ops/agent/claude-settings.json`). Each is a two-line wrapper that runs the real
 script from *this* tree, which on the serverless target is the read-only image.
 The agent works in a separate copy and can write only its `wiki/` and the code

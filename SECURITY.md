@@ -27,7 +27,8 @@ question is never "can the agent be talked into something?" (assume it can) but
 
 | Layer | What it does | Where |
 |---|---|---|
-| **Allow list** | The agent's Bash is eight commands by bare name: `tracker`, `triage`, `preflight`, `platform-api`, `purge`, `progress`, `knowledge`, `code-pr`. No `cat`, `curl`, `ssh`, `git`, `gh`, `sed`, `find`, `date`, `ls`. File reads go through Read/Grep/Glob, scoped to the working copy and `/tmp/code` | `ops/agent/claude-settings.json` |
+| **Allow list** | The agent's Bash is eight commands by bare name: `tracker`, `triage`, `preflight`, `platform-api`, `purge`, `progress`, `knowledge`, `code-pr`. Plus nine readers: `cat`, `cut`, `echo`, `find`, `grep`, `head`, `ls`, `tail`, `wc`. No `git`, `gh`, `curl`, `ssh`, `sed`. The guard hook enforces the names, because Claude Code runs commands it judges read-only without asking the allow list. File reads go through Read/Grep/Glob, scoped to the working copy and `/tmp/code` | `ops/agent/claude-settings.json`, `scripts/hooks/guard-secrets.py` |
+| **Only the built-in tools it needs** | `--tools` leaves out the rest, such as `Monitor`, which runs shell commands the hook would not see | `entrypoint.sh` |
 | **Default permission mode** | Under `claude -p` anything not allowed is refused, because nobody can answer a prompt. `acceptEdits` is deliberately not used: it approves any edit in the working directory | `ops/agent/entrypoint.sh` |
 | **Two trees** | The tools run from `AGENT_TOOLS`: the read-only image on Lambda, a root-owned copy on Actions. The agent works in `/tmp/repo` and may write only its `wiki/`, and code checked out in `/tmp/code`. Nothing it writes is ever something it runs | `entrypoint.sh`, `bin/` |
 | **Fresh working copy** | Rebuilt from the image on every invocation, without `.git`, `.env` or the interactive settings, so one run (or one injected run) can't leave anything for the next | `entrypoint.sh` |

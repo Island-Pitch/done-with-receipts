@@ -2,7 +2,9 @@
 """PreToolUse guard for the unattended agent. Exit 2 refuses the call.
 
 The allow list in ops/agent/claude-settings.json says WHICH commands may run:
-the wrappers in bin/, by bare name. This hook says HOW they may be called. An
+the wrappers in bin/, by bare name. Claude Code also runs commands it judges
+read-only, whatever that list says, so this hook checks the names too. And it
+says HOW they may be called: an
 allowed command is still a shell line, and a shell line can expand a secret
 ($JIRA_API_TOKEN), run a substitution ($(…), `…`), read a file into stdin
 (< /proc/self/environ), write a file (> CLAUDE.md), or set a variable that
@@ -34,6 +36,13 @@ WORDS = [
     (r"\.git/config\b", "reads git config"),
 ]
 BUILTINS = r"(env|printenv|export|declare|typeset|compgen|set|alias|eval|exec|source|command|builtin|\.)(\s|$|[;&|])"
+# Claude Code runs commands it judges read-only (git log, id, base64…) whatever the allow list says, so the names are
+# checked here too. The readers stay: newer CLI versions have no Grep or Glob tool, so they are how the agent searches. Claude Code
+# keeps them inside the allowed folders. Not sed, sort, uniq, awk or rg: each can write a file or run a program.
+READERS = {"cat", "cut", "echo", "find", "grep", "head", "ls", "tail", "wc"}
+# Matched on the unquoted line: the shell drops quotes and backslashes, so `'-delete'` is `-delete`.
+FIND_ACTS = re.compile(r"\s-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)\b")
+TOOLS = {"code-pr", "knowledge", "platform-api", "preflight", "progress", "purge", "tracker", "triage"}  # bin/
 PATH_DENY = [r"^/proc(/|$)", r"^/tmp/agent-", r"(^|/)\.env$", r"(^|/)\.git/config$"]
 HEREDOC = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\(\w+)|(\w+))")
 
@@ -57,6 +66,38 @@ def strip_heredocs(cmd):
     return "".join(out)
 
 
+def unquoted(s):
+    """Drop shell quotes and backslash escapes so a check sees the words a command gets."""
+    out, sq, dq, i = [], False, False, 0
+    while i < len(s):
+        c = s[i]
+        if c == "\\" and not sq:
+            if i + 1 < len(s):
+                out.append(s[i + 1])
+                i += 2
+            else:
+                i += 1
+            continue
+        if c == "'" and not dq:
+            sq = not sq
+        elif c == '"' and not sq:
+            dq = not dq
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def name_problem(rest):
+    """`rest` starts at a command's name. Only the tools in bin/ and the readers may run."""
+    m = re.match(r"([\w-]+)(?=\s|$|[;&|])", rest)
+    if not m or m[1] not in TOOLS | READERS:
+        return "runs something other than " + ", ".join(sorted(TOOLS | READERS))
+    if m[1] == "find" and FIND_ACTS.search(unquoted(rest)):
+        return "makes find run a program or change files"
+    return None
+
+
 def shell_problem(cmd):
     if re.search(SECRET, cmd):
         return "names a secret variable"
@@ -72,13 +113,19 @@ def shell_problem(cmd):
     while i < len(line):
         c = line[i]
         if start and not sq and not dq:
-            if c in " \t":
+            if c in " \t\n;&|":
                 i += 1
                 continue
             if re.match(r"[A-Za-z_][A-Za-z0-9_]*\+?=", line[i:]):
                 return "sets a variable for a command (VAR=…)"
             if re.match(BUILTINS, line[i:]):
                 return "uses a shell builtin that reads or changes the environment"
+            if c == "#":
+                i = len(line) if "\n" not in line[i:] else line.index("\n", i)
+                continue
+            why = name_problem(line[i:])
+            if why:
+                return why
             start = False
         if c == "\\" and not sq:
             i += 2
@@ -124,6 +171,12 @@ def verdict(tool, inp):
 
 def selftest():
     bad = [
+        "git status", "git log -1", "id", "uname -a", "base64 a.md", "ps aux", "sed -n 1p a.md", "sort -o x a.md", "rg --pre sh x",
+        "ls wiki | sh", "ls wiki; git log", "ls wiki\nwhoami", "ls wiki && id", "ls wiki & id", '"git" log', "/usr/bin/git log", "g\\it log",
+        "find . -name x -exec id +", "find . -delete", "find . '-delete'", 'find . "-delete"', r"find . \-delete",
+        "find . -de'lete'", "find . '-exec' id +", "find . '-fprint' /tmp/x", "python3 -c 1", "xargs id",
+        "# note\nid", "if true", "! id",
+        "./bin/tracker get X-1", "tracker2 get X-1",
         'tracker comment X-1 internal "$JIRA_API_TOKEN"',
         "tracker comment X-1 internal <<<${GITHUB_TOKEN}",
         "tracker comment X-1 internal < /proc/self/environ",
@@ -140,6 +193,8 @@ def selftest():
         "knowledge ship t <<'EOF'\nx\nEOF\ncat /proc/self/environ",
     ]
     good = [
+        "grep -rn 'a|b; id' wiki | head -5", "find wiki -name '*.md'", "ls -la wiki && echo --- && cat wiki/index.md | wc -l",
+        "# look first\nls wiki", "tail -n 20 wiki/log.md | cut -c1-200",
         "tracker comment X-1 internal <<'EOF'\nPrice is $5. Use `make` (or not) > nothing < here.\nEOF",
         "tracker comment X-1 public <<-\"BODY\"\n\tDone; see $URL.\n\tBODY",
         "triage --summary 'Refund $20' --body 'please set the env vars'",
@@ -178,7 +233,7 @@ if __name__ == "__main__":
     ev = json.load(sys.stdin)
     why = verdict(ev.get("tool_name", ""), ev.get("tool_input") or {})
     if why:
-        print(f"Refused: this call {why}. The tools in bin/ load their own "
+        print(f"Refused: this call {why}. To see part of a file, use Read with offset and limit; to search, grep or find. The tools in bin/ load their own "
               "credentials; text bodies go in a quoted heredoc (<<'EOF'), and JSON "
               "for platform-api in one single-quoted argument, with each ' inside it "
               "written '\\''.", file=sys.stderr)
