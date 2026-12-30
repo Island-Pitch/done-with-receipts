@@ -9,7 +9,8 @@ allowed command is still a shell line, and a shell line can expand a secret
 redirects a helper (ENV_FILE=… tracker …). None of those is ever needed:
 a body comes in a QUOTED heredoc, which the shell passes through literally.
 
-It also pins Edit/Write to AGENT_WRITE_ROOT (the working copy's wiki/) and
+It also pins Edit/Write to AGENT_WRITE_ROOT (the working copy's wiki/ and
+/tmp/code, separated by a colon) and
 keeps file tools off /proc, the runner's /tmp files, .env and .git/config.
 
 Wired as `python3 …/guard-secrets.py || exit 2`, so a hook that crashes
@@ -116,7 +117,7 @@ def verdict(tool, inp):
     root = os.environ.get("AGENT_WRITE_ROOT")
     if root and tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         p = os.path.realpath(inp.get("file_path") or inp.get("notebook_path") or "")
-        if not p.startswith(os.path.realpath(root) + os.sep):
+        if not any(p.startswith(os.path.realpath(r) + os.sep) for r in root.split(":") if r):
             return f"writes outside {root}"
     return None
 
@@ -159,12 +160,15 @@ def selftest():
     assert verdict("Read", {"file_path": "/tmp/repo/.git/config"})
     assert verdict("Grep", {"pattern": "x", "path": "/tmp/agent-progress"})
     assert not verdict("Read", {"file_path": "/tmp/repo/wiki/index.md"})
-    os.environ["AGENT_WRITE_ROOT"] = "/tmp/repo/wiki"
+    os.environ["AGENT_WRITE_ROOT"] = "/tmp/repo/wiki:/tmp/code"
+    assert not verdict("Edit", {"file_path": "/tmp/code/app/src/a.ts"})
+    assert verdict("Edit", {"file_path": "/tmp/code/../repo/bin/tracker"})
+    assert verdict("Edit", {"file_path": "/tmp/agent-code-git/app/config"})
     assert verdict("Edit", {"file_path": "/tmp/repo/CLAUDE.md"})
     assert verdict("Write", {"file_path": "/tmp/repo/wiki/../ops/x.sh"})
     assert verdict("Write", {"file_path": "/tmp/repo/wikiX/a.md"})
     assert not verdict("Write", {"file_path": "/tmp/repo/wiki/inbox/a.md"})
-    print(f"guard-secrets selftest: ok ({len(bad)} refused, {len(good)} allowed, 8 path cases)")
+    print(f"guard-secrets selftest: ok ({len(bad)} refused, {len(good)} allowed, 11 path cases)")
 
 
 if __name__ == "__main__":

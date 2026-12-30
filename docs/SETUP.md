@@ -336,7 +336,7 @@ values, so rotating one later needs no redeploy.
 ./ops/agent/store-claude-token.sh    # clipboard → store → retire warm → verify
 ```
 
-### The GitHub login: one per client, one repository
+### The GitHub login: one per client
 
 **Never reuse another client's GitHub token.** One token across two clients
 means a bad ticket at one can reach the other's code.
@@ -346,8 +346,8 @@ make github-login    # an organization owner clicks Create, then Install
 ```
 
 It creates a GitHub App for this agent, stores its key under
-`$SECRET_PREFIX/github/`, and checks that it reaches `AGENT_GITHUB_REPO` and
-nothing else. On the Install page choose **Only select repositories**.
+`$SECRET_PREFIX/github/`, and checks that it reaches `AGENT_GITHUB_REPO`, the
+submodules you list (below), and nothing else. On the Install page choose **Only select repositories**.
 `make agent-deploy` runs the same step, so it can't be skipped. GitHub has no way
 to do the two clicks from a script.
 
@@ -355,15 +355,23 @@ Every run makes a one-hour token from it and repeats the check. If someone later
 widens the app, the agent stops pushing and says why. The app has no `workflows`
 permission, so GitHub refuses any push that edits `.github/workflows`.
 
-An agent that works in two of the client's repositories (say, code and wiki) gets
-one app for both: run `github_app.py setup` by hand and repeat `--repo`. The list is
-stored, runs and deploys check against it, and a run's token still reaches only
-`AGENT_GITHUB_REPO`. To drop a repository later, remove it from the app on GitHub,
-delete the stored `github/repos` parameter, and run setup again.
+#### Submodules: where the agent may propose code
 
-**Check what a pull request sets off in each repository before you allow it.** A
-wiki lane that merges Markdown by itself would publish text that came from a
-client's ticket. Open the agent's PRs there as drafts.
+The agent always proposes wiki changes in `AGENT_GITHUB_REPO`. To let it propose
+fixes in the project's submodules too, list each one in `ops/agent/code-repos.json`:
+
+```json
+[{"name": "app", "repo": "org/app", "base": "main", "may_change": "src/.+\\.(tsx?|css)", "draft": false}]
+```
+
+One login covers the wiki and every submodule listed, and nothing else. Leave out
+submodules shared with other clients. When you add one later, first add it to the
+app on GitHub (**Repository access**), then merge the change to this file: until the
+two match, the agent has no GitHub access and says why.
+
+**Check what a pull request sets off in each repository first.** If its build runs
+with cloud access, keep every file that build executes out of `may_change`. If
+some pull requests there merge by themselves, set `"draft": true`.
 
 Then the one call that proves the whole stack from inside the runtime, without
 touching a ticket:

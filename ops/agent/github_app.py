@@ -183,14 +183,12 @@ def create(a, org_id, repo_ids):
 
 
 def setup(a):
+    import code_pr
+    a.repo = list(dict.fromkeys(r for own in a.repo for r in code_pr.client_repos(own)))  # and the submodules it may fix
     if run("aws", "sts", "get-caller-identity", "--query", "Account", "--output", "text") != a.account:
         raise SystemExit("wrong AWS account")
     names = [f"{a.prefix}/github/{n}" for n in ("app-id", "app-private-key")]
     have = [read(n) for n in names]
-    repos_name = f"{a.prefix}/github/repos"
-    stored = read(repos_name)
-    if all(have) and stored and set(a.repo) < set(stored.split(",")):
-        a.repo = stored.split(",")  # a deploy names one repository; the login was made for these
     if any(have) and not all(have):
         raise SystemExit(f"only one of {names} is stored. Delete the app on GitHub and the leftover parameter, then run again")
     if not any(have):
@@ -207,12 +205,6 @@ def setup(a):
             if "installed in 0" not in str(e) or time.time() > end:
                 raise SystemExit(f"NOT READY: {e}")
         time.sleep(5)
-    # The runner mints against this exact list; a missing list would make a
-    # multi-repo login look like a widened install.
-    repos_value = ",".join(a.repo)
-    if stored != repos_value:
-        run("aws", "ssm", "put-parameter", "--name", repos_name, "--type", "SecureString",
-            "--value", "file:///dev/stdin", "--overwrite", stdin=repos_value)
     print(f"ok: this login reaches {', '.join(a.repo)} and nothing else. Stored under {a.prefix}/github/")
 
 

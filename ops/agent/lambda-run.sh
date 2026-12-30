@@ -86,7 +86,6 @@ OPTIONAL = {
 # The GitHub App made for this client alone (ops/agent/github_app.py). The private key stays
 # in this process: only the one-hour token made from it reaches the environment.
 APP = [f"{p}/github/app-id", f"{p}/github/app-private-key"]
-REPOS = f"{p}/github/repos"
 names = list(REQUIRED)
 found = {x["Name"]: x["Value"] for x in
          ssm.get_parameters(Names=names, WithDecryption=True)["Parameters"]}
@@ -106,7 +105,7 @@ repo = os.environ["AGENT_GITHUB_REPO"]
 app_unreadable = False
 try:
     got = {x["Name"]: x["Value"] for x in
-           ssm.get_parameters(Names=APP + [REPOS], WithDecryption=True)["Parameters"]}
+           ssm.get_parameters(Names=APP, WithDecryption=True)["Parameters"]}
 except Exception as e:
     got = {}
     app_unreadable = True
@@ -120,10 +119,9 @@ if app or app_unreadable:
     found.pop(f"{p}/github/token", None)
     if app and repo:
         try:
-            import github_app
-            allowed = [r for r in got.get(REPOS, repo).split(",") if r]
-            found[f"{p}/github/token"] = github_app.token(
-                app[APP[0]], app[APP[1]], allowed, only=repo)
+            import code_pr, github_app
+            # This repository (the wiki) and the submodules in code-repos.json: those, and nothing else.
+            found[f"{p}/github/token"] = github_app.token(app[APP[0]], app[APP[1]], code_pr.client_repos(repo))
             print(f"export GITHUB_TOKEN_PROVED_FOR='{repo}'")
         except Exception as e:
             print(f"::warning:: no GitHub access this run: {e}", file=sys.stderr)

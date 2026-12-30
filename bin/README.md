@@ -3,8 +3,8 @@
 The unattended agent may run exactly these commands, by bare name
 (`ops/agent/claude-settings.json`). Each is a two-line wrapper that runs the real
 script from *this* tree, which on the serverless target is the read-only image.
-The agent works in a separate copy and can write only its `wiki/`, so nothing it
-writes is ever something it runs.
+The agent works in a separate copy and can write only its `wiki/` and the code
+`code-pr` checks out, so nothing it writes is ever something it runs.
 
 | Command | Runs | What it is for |
 |---|---|---|
@@ -14,7 +14,8 @@ writes is ever something it runs.
 | `platform-api` | `ops/platform/api.sh` | the client platform's REST API; a body is a JSON or `field=text` argument |
 | `purge` | `ops/platform/purge.sh` | purge caches and prove it landed |
 | `progress` | `ops/agent/progress.sh` | the run's clock and evidence log |
-| `knowledge` | `ops/agent/knowledge.sh` | save wiki notes and open a PR; the agent's only git |
+| `knowledge` | `ops/agent/knowledge.sh` | save wiki notes and open a PR |
+| `code-pr` | `ops/agent/code_pr.py` | check out a listed submodule, and open a PR with a fix |
 
 Interactive sessions get `bin/` on PATH from a SessionStart hook in
 `.claude/settings.json`.

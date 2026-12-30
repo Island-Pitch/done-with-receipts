@@ -48,9 +48,10 @@ guard-test: ## Self-test the agent's guard hook against its attack cases
 platform-test: ## What platform-api sends and refuses, against a stub curl
 	@scripts/platform-api-test.sh
 
-github-login-test: ## The GitHub login refuses any reach beyond its one repository
+github-login-test: ## The GitHub login reaches this client's repositories only, and code-pr refuses what it must
 	@python3 ops/agent/github_app.py selftest
 	@python3 ops/agent/test_github_login.py
+	@python3 ops/agent/test_code_pr.py
 
 tracker-test: ## The tracker contract's conformance test, on the files AND Jira adapters
 	@scripts/tracker-conformance.sh
