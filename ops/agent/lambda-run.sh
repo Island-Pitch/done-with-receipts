@@ -61,7 +61,7 @@ rm -f /tmp/agent-auth /tmp/agent-can-push "$AGENT_USAGE_FILE" "$AGENT_PROGRESS_F
 # so adding, rotating or retiring one needs no redeploy.
 rm -f /tmp/agent-creds.env   # left behind by older images that cached here
 say "fetching credentials from the secret store"
-CREDS="$(SECRET_PREFIX="$SECRET_PREFIX" python3 - <<'PY'
+CREDS="$(SECRET_PREFIX="$SECRET_PREFIX" AGENT_GITHUB_REPO="${AGENT_GITHUB_REPO:-}" PYTHONPATH="$ROOT/ops/agent" python3 - <<'PY'
 import boto3, os, sys
 p = os.environ["SECRET_PREFIX"].rstrip("/")
 ssm = boto3.client("ssm", region_name=os.environ.get("AWS_REGION", "us-west-2"))
@@ -80,8 +80,12 @@ OPTIONAL = {
     # degrades BILLING instead of breaking the run.
     f"{p}/anthropic/oauth-token":  "CLAUDE_CODE_OAUTH_TOKEN",
     # Lets the agent push a branch instead of pasting a diff into a ticket.
+    # Only for installs without their own GitHub App; see the block below.
     f"{p}/github/token":           "GITHUB_TOKEN",
 }
+# The GitHub App made for this client alone (ops/agent/github_app.py). The private key stays
+# in this process: only the one-hour token made from it reaches the environment.
+APP = [f"{p}/github/app-id", f"{p}/github/app-private-key"]
 names = list(REQUIRED)
 found = {x["Name"]: x["Value"] for x in
          ssm.get_parameters(Names=names, WithDecryption=True)["Parameters"]}
@@ -95,6 +99,22 @@ try:
         found[x["Name"]] = x["Value"]
 except Exception:
     pass
+repo = os.environ["AGENT_GITHUB_REPO"]
+try:
+    app = {x["Name"]: x["Value"] for x in ssm.get_parameters(Names=APP, WithDecryption=True)["Parameters"]}
+except Exception as e:
+    app = {}
+    print(f"::warning:: could not read the GitHub login: {e}", file=sys.stderr)
+if app and repo:
+    # An app that reaches any other repository is refused, and the shared token
+    # is dropped too: falling back to it would undo the refusal.
+    found.pop(f"{p}/github/token", None)
+    try:
+        import github_app
+        found[f"{p}/github/token"] = github_app.token(app[APP[0]], app[APP[1]], [repo])
+        print(f"export GITHUB_TOKEN_PROVED_FOR='{repo}'")
+    except Exception as e:
+        print(f"::warning:: no GitHub access this run: {e}", file=sys.stderr)
 for name, var in list(REQUIRED.items()) + list(OPTIONAL.items()):
     if name in found:
         v = found[name].replace("'", "'\"'\"'")

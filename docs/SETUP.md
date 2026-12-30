@@ -336,6 +336,33 @@ values, so rotating one later needs no redeploy.
 ./ops/agent/store-claude-token.sh    # clipboard → store → retire warm → verify
 ```
 
+### The GitHub login: one per client, one repository
+
+**Never reuse another client's GitHub token.** One token across two clients
+means a bad ticket at one can reach the other's code.
+
+```bash
+make github-login    # an organization owner clicks Create, then Install
+```
+
+It creates a GitHub App for this agent, stores its key under
+`$SECRET_PREFIX/github/`, and checks that it reaches `AGENT_GITHUB_REPO` and
+nothing else. On the Install page choose **Only select repositories**.
+`make agent-deploy` runs the same step, so it can't be skipped. GitHub has no way
+to do the two clicks from a script.
+
+Every run makes a one-hour token from it and repeats the check. If someone later
+widens the app, the agent stops pushing and says why. The app has no `workflows`
+permission, so GitHub refuses any push that edits `.github/workflows`.
+
+An agent that works in two of the client's repositories (say, code and wiki) gets
+one app for both: repeat `--repo`, pass the full list to `github_app.token()`, and
+use `only=` so each token still reaches one repository.
+
+**Check what a pull request sets off in each repository before you allow it.** A
+wiki lane that merges Markdown by itself would publish text that came from a
+client's ticket. Open the agent's PRs there as drafts.
+
 Then the one call that proves the whole stack from inside the runtime, without
 touching a ticket:
 
@@ -430,9 +457,11 @@ burns budget for nothing.
 
 - **Renew the subscription token.** Calendar it. Expiry is silent; the agent
   falls back to the metered key and keeps working.
-- **Rotate the API token, the app password and the repo token.** A fine-grained
-  token expires at a known date, and the API reports it on every authenticated
-  response — warn from 30 days out rather than keeping a reminder elsewhere.
+- **Rotate the API token and the app password.** The client's GitHub App has
+  nothing that expires. An older install on a shared or fine-grained token
+  should move to `make github-login`. Until then, that token expires at a known
+  date, and the API reports it on every authenticated response — warn from 30
+  days out rather than keeping a reminder elsewhere.
 - **Re-derive the taxonomy** after any upstream filer change.
 - **Run `/wiki-triage`** weekly, or the inbox becomes the transcript the wiki
   exists not to be.

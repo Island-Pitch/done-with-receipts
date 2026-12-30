@@ -144,7 +144,7 @@ absent must **degrade** the run, never fail it.
 |---|---|---|
 | required | Jira email + token, platform user + password | the run cannot start |
 | optional | shell-tier private key | REST-only; the purge and deep writes escalate |
-| optional | a repo write token | the agent commits locally and pastes the diff instead |
+| optional | the client's own GitHub App (`make github-login`) | the agent commits locally and pastes the diff instead |
 | optional | a read-only code-repo token | one sweep reports `unrun`, honestly |
 
 Optional-by-design is what makes a tier hot-swappable: **the image bakes the

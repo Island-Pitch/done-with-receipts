@@ -48,6 +48,7 @@ Everything client-specific lives in `ops/agent/config.sh` and `.env`. If
 | `AWS_REGION` · `SECRET_PREFIX` · `ECR_REPO` | your cloud names | `SECRET_PREFIX` is the only thing tying the image to a client's secrets |
 | `AGENT_IMAGE_ARCH` | the function's architecture | a Mac builds `arm64`; a mismatch dies at INIT saying only "Runtime exited" |
 | `AGENT_GITHUB_REPO` · `GITHUB_ORG` · `GITHUB_REVIEW_TEAM` | this new repo | leave blank to disable the agent's own PRs |
+| `GITHUB_APP_NAME` | the client's own GitHub login | unique across GitHub, 34 characters at most |
 | `SHELL_TIER_HOST` | the shell host, or **empty** | empty is a supported configuration, not a gap — the agent runs REST-only and says so |
 | `PLATFORM_PROBE_PATH` | a cheap authenticated endpoint | must 200 only when auth works. A path that 200s anonymously makes the preflight useless |
 
@@ -140,6 +141,7 @@ missing from it does not exist.
 ```bash
 make agent-build && make agent-smoke     # local, free, no credentials
 ops/agent/store-claude-token.sh          # subscription token → secret store
+make github-login                        # this client's own GitHub login: Create, then Install
 # ... store the rest of the secrets (SETUP.md §8)
 ops/agent/setup-ci-deploy.sh             # OIDC role; no stored cloud keys
 make agent-deploy                        # builds, pushes, deploys, self-tests

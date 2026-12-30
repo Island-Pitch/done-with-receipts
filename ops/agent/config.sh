@@ -47,6 +47,9 @@ RETRY_WINDOW_H="${RETRY_WINDOW_H:-6}"
 # GitHub
 AGENT_GITHUB_REPO="${AGENT_GITHUB_REPO:-}"      # org/repo — THIS repo
 GITHUB_ORG="${GITHUB_ORG:-}"
+# This client's own GitHub App. Unique across GitHub, 34 characters at most.
+# shellcheck disable=SC2034  # read by the scripts that source this file
+GITHUB_APP_NAME="${GITHUB_APP_NAME:-${GITHUB_ORG:-client}-${AGENT_NAME}}"
 GITHUB_REVIEW_TEAM="${GITHUB_REVIEW_TEAM:-}"    # requested on every PR the agent opens
 
 # Platform

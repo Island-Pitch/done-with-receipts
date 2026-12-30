@@ -84,6 +84,11 @@ cd /tmp/repo
 GH_REPO="${AGENT_GITHUB_REPO:-}"
 export AGENT_CAN_PUSH=0
 if [ -n "${GITHUB_TOKEN:-}" ] && [ -n "$GH_REPO" ]; then
+  if [ "${GITHUB_TOKEN_PROVED_FOR:-}" = "$GH_REPO" ]; then
+    # github_app.py made this token minutes ago and checked it can write here
+    # and reach nothing else. It lives an hour, so the expiry warning is noise.
+    PUSH_OK=true
+  else
   # 10s total: this runs on every cold start and must never hang the budget.
   # -D captures the headers, because the same call that proves write access
   # also carries the token's expiry — one round trip, both facts.
@@ -111,6 +116,7 @@ if [ -n "${GITHUB_TOKEN:-}" ] && [ -n "$GH_REPO" ]; then
     fi
   fi
   rm -f /tmp/gh-probe-headers
+  fi
   if [ "$PUSH_OK" = "true" ]; then
     # The token never lands in .git/config, where the agent's Read tool
     # could see it. The helper reads it from the environment at push time.
