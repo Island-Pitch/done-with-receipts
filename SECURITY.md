@@ -27,14 +27,15 @@ question is never "can the agent be talked into something?" (assume it can) but
 
 | Layer | What it does | Where |
 |---|---|---|
-| **Allow list** | The agent's Bash is seven commands by bare name: `tracker`, `triage`, `preflight`, `platform-api`, `purge`, `progress`, `knowledge`. No `cat`, `curl`, `ssh`, `git`, `gh`, `sed`, `find`, `date`, `ls`. File reads go through Read/Grep/Glob, scoped to the working copy | `ops/agent/claude-settings.json` |
+| **Allow list** | The agent's Bash is eight commands by bare name: `tracker`, `triage`, `preflight`, `platform-api`, `purge`, `progress`, `knowledge`, `code-pr`. No `cat`, `curl`, `ssh`, `git`, `gh`, `sed`, `find`, `date`, `ls`. File reads go through Read/Grep/Glob, scoped to the working copy and `/tmp/code` | `ops/agent/claude-settings.json` |
 | **Default permission mode** | Under `claude -p` anything not allowed is refused, because nobody can answer a prompt. `acceptEdits` is deliberately not used: it approves any edit in the working directory | `ops/agent/entrypoint.sh` |
-| **Two trees** | The tools run from `AGENT_TOOLS`: the read-only image on Lambda, a root-owned copy on Actions. The agent works in `/tmp/repo` and may write only its `wiki/`. Nothing it writes is ever something it runs | `entrypoint.sh`, `bin/` |
+| **Two trees** | The tools run from `AGENT_TOOLS`: the read-only image on Lambda, a root-owned copy on Actions. The agent works in `/tmp/repo` and may write only its `wiki/`, and code checked out in `/tmp/code`. Nothing it writes is ever something it runs | `entrypoint.sh`, `bin/` |
 | **Fresh working copy** | Rebuilt from the image on every invocation, without `.git`, `.env` or the interactive settings, so one run (or one injected run) can't leave anything for the next | `entrypoint.sh` |
 | **Pinned PATH and env** | `bin/` from the tools tree first; no relative PATH entries; `ENV_FILE=/dev/null`; only `--settings` and project settings load | `entrypoint.sh` |
-| **Guard hook** | Refuses secret names, `$…`, `$(…)`, backticks, file redirects in either direction, `VAR=` prefixes, subshells, functions, environment builtins, and unquoted heredocs. Pins Edit/Write under `wiki/` by real path. Runs from the tools tree, and a crash refuses (`|| exit 2`) | `scripts/hooks/guard-secrets.py` |
+| **Guard hook** | Refuses secret names, `$…`, `$(…)`, backticks, file redirects in either direction, `VAR=` prefixes, subshells, functions, environment builtins, and unquoted heredocs. Pins Edit/Write under `wiki/` and `/tmp/code` by real path. Runs from the tools tree, and a crash refuses (`|| exit 2`) | `scripts/hooks/guard-secrets.py` |
 | **A body is never a path** | Bodies come on stdin, or to `platform-api` as literal JSON or `field=text`; anything else is refused. So no tool is a file reader | `ops/tracker/tracker`, `ops/platform/api.sh` |
-| **`knowledge` is the only git** | Stages `wiki/` only, runs git with hooks/fsmonitor/pager disabled, pushes to a new `agent/*` branch by explicit URL, opens a PR. The token comes from the environment at push time and is never written down | `ops/agent/knowledge.sh` |
+| **`code-pr` proposes code** | Only in submodules listed in `code-repos.json`, only paths matching `may_change`, never hidden files, workflows or build settings. No deletions, 12 files and 600 lines at most, one open PR per ticket. Off until a submodule is listed and the client has its own GitHub login | `ops/agent/code_pr.py` |
+| **`knowledge` is the only other git** | Stages `wiki/` only, runs git with hooks/fsmonitor/pager disabled, pushes to a new `agent/*` branch by explicit URL, opens a PR. The token comes from the environment at push time and is never written down | `ops/agent/knowledge.sh` |
 | **Money and outages never reach the agent** | The runner routes every ticket with `triage` first and hands `never_autonomous` ones to a person without launching the agent | `ops/agent/lambda-run.sh` |
 | **The runner grades the outcome** | `ok` needs logged evidence and no step the agent flagged as unverifiable; otherwise `unverified` | `ops/agent/outcome.sh` |
 | **Server-side merge gate** | A branch ruleset requiring code-owner review. The bot's token must not be able to bypass it | `docs/SETUP.md` §1b |
@@ -58,7 +59,7 @@ question is never "can the agent be talked into something?" (assume it can) but
 We'd rather you read this here than in a launch-day comment.
 
 1. **Same OS user as the secrets.** A flaw in Claude Code's permission engine,
-   or a bug in one of the seven tools that turns an argument into code, reaches
+   or a bug in one of the eight tools that turns an argument into code, reaches
    every credential in the run. The real fix is a **credential broker**: a
    separate process or user that holds the tokens and performs the calls, so the
    agent never holds them. We haven't built it.

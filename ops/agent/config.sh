@@ -47,6 +47,12 @@ RETRY_WINDOW_H="${RETRY_WINDOW_H:-6}"
 # GitHub
 AGENT_GITHUB_REPO="${AGENT_GITHUB_REPO:-}"      # org/repo — THIS repo
 GITHUB_ORG="${GITHUB_ORG:-}"
+# This client's own GitHub App. Unique across GitHub, 34 characters at most.
+# Default from the repo's org: GITHUB_ORG is often left blank, and "client-"
+# plus the shared default AGENT_NAME would collide on the next install.
+# shellcheck disable=SC2034  # read by the scripts that source this file
+_github_app_org="${GITHUB_ORG:-${AGENT_GITHUB_REPO%%/*}}"
+GITHUB_APP_NAME="${GITHUB_APP_NAME:-${_github_app_org:-client}-${AGENT_NAME}}"
 GITHUB_REVIEW_TEAM="${GITHUB_REVIEW_TEAM:-}"    # requested on every PR the agent opens
 
 # Platform

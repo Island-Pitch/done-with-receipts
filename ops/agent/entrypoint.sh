@@ -42,7 +42,8 @@ fi
 # ── The agent's working copy: rebuilt from $ROOT on EVERY invocation ──────────
 # Two trees, on purpose. $ROOT holds the tools the agent RUNS (bin/, ops/,
 # scripts/hooks/); on the serverless target it is the read-only image. The agent
-# WORKS in /tmp/repo, and may write only its wiki/ (claude-settings.json, and
+# WORKS in /tmp/repo, and may write only its wiki/ and the code it checks out in
+# /tmp/code to propose a fix (claude-settings.json, and
 # guard-secrets.py via AGENT_WRITE_ROOT). So nothing the agent writes is ever
 # executed. See SECURITY.md.
 #
@@ -52,7 +53,7 @@ fi
 # can live there), .env (the credential itself), and the INTERACTIVE settings,
 # which Claude Code would otherwise merge into this run's: their allow list and
 # their PATH hook are for a person at the keyboard. The skill stays.
-rm -rf /tmp/repo && mkdir -p /tmp/repo
+rm -rf /tmp/repo /tmp/code /tmp/agent-code-git && mkdir -p /tmp/repo
 cp -a "$ROOT/." /tmp/repo/
 rm -rf /tmp/repo/.git /tmp/repo/.env /tmp/repo/.claude/settings.json /tmp/repo/.claude/settings.local.json
 cd /tmp/repo
@@ -84,6 +85,11 @@ cd /tmp/repo
 GH_REPO="${AGENT_GITHUB_REPO:-}"
 export AGENT_CAN_PUSH=0
 if [ -n "${GITHUB_TOKEN:-}" ] && [ -n "$GH_REPO" ]; then
+  if [ "${GITHUB_TOKEN_PROVED_FOR:-}" = "$GH_REPO" ]; then
+    # github_app.py made this token minutes ago and checked it can write here
+    # and reach nothing else. It lives an hour, so the expiry warning is noise.
+    PUSH_OK=true
+  else
   # 10s total: this runs on every cold start and must never hang the budget.
   # -D captures the headers, because the same call that proves write access
   # also carries the token's expiry — one round trip, both facts.
@@ -111,6 +117,7 @@ if [ -n "${GITHUB_TOKEN:-}" ] && [ -n "$GH_REPO" ]; then
     fi
   fi
   rm -f /tmp/gh-probe-headers
+  fi
   if [ "$PUSH_OK" = "true" ]; then
     # The token never lands in .git/config, where the agent's Read tool
     # could see it. The helper reads it from the environment at push time.
@@ -230,7 +237,7 @@ export AGENT_USAGE_FILE="${AGENT_USAGE_FILE:-/tmp/agent-usage.json}"
 # credentials are already exported, and a .env planted in the working copy must
 # never be sourced. The agent cannot change any of these: no VAR= prefixes, no
 # export (guard-secrets.py).
-export AGENT_TOOLS="$ROOT" AGENT_WRITE_ROOT=/tmp/repo/wiki ENV_FILE=/dev/null TICKET
+export AGENT_TOOLS="$ROOT" AGENT_WRITE_ROOT=/tmp/repo/wiki:/tmp/code ENV_FILE=/dev/null TICKET
 PATH="$ROOT/bin:$(printf '%s' "$PATH" | tr ':' '\n' | grep '^/' | paste -sd: -)"
 export PATH
 STREAM_LOG="${AGENT_STREAM_LOG:-$ROOT/ops/agent/stream-log.py}"

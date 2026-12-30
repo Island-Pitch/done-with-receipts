@@ -29,6 +29,14 @@ if [ "${1:-}" = "--rollback" ]; then
   exit 0
 fi
 
+# This client's own GitHub login, limited to its one repository. The first run
+# opens a page for an organization owner to click Create and Install; later runs
+# only check that it still reaches that repository and nothing else.
+if [ -n "$AGENT_GITHUB_REPO" ]; then
+  AWS_REGION="$AWS_REGION" python3 "$ROOT/ops/agent/github_app.py" setup --repo "$AGENT_GITHUB_REPO" \
+    --name "$GITHUB_APP_NAME" --prefix "$SECRET_PREFIX" --account "$ACCOUNT"
+fi
+
 OLD="$(prev_image || true)"
 echo "building $IMAGE:$SHA"
 aws ecr get-login-password --region "$AWS_REGION" \

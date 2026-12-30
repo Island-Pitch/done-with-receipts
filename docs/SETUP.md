@@ -336,6 +336,43 @@ values, so rotating one later needs no redeploy.
 ./ops/agent/store-claude-token.sh    # clipboard → store → retire warm → verify
 ```
 
+### The GitHub login: one per client
+
+**Never reuse another client's GitHub token.** One token across two clients
+means a bad ticket at one can reach the other's code.
+
+```bash
+make github-login    # an organization owner clicks Create, then Install
+```
+
+It creates a GitHub App for this agent, stores its key under
+`$SECRET_PREFIX/github/`, and checks that it reaches `AGENT_GITHUB_REPO`, the
+submodules you list (below), and nothing else. On the Install page choose **Only select repositories**.
+`make agent-deploy` runs the same step, so it can't be skipped. GitHub has no way
+to do the two clicks from a script.
+
+Every run makes a one-hour token from it and repeats the check. If someone later
+widens the app, the agent stops pushing and says why. The app has no `workflows`
+permission, so GitHub refuses any push that edits `.github/workflows`.
+
+#### Submodules: where the agent may propose code
+
+The agent always proposes wiki changes in `AGENT_GITHUB_REPO`. To let it propose
+fixes in the project's submodules too, list each one in `ops/agent/code-repos.json`:
+
+```json
+[{"name": "app", "repo": "org/app", "base": "main", "may_change": "src/.+\\.(tsx?|css)", "draft": false}]
+```
+
+One login covers the wiki and every submodule listed, and nothing else. Leave out
+submodules shared with other clients. When you add one later, first add it to the
+app on GitHub (**Repository access**), then merge the change to this file: until the
+two match, the agent has no GitHub access and says why.
+
+**Check what a pull request sets off in each repository first.** If its build runs
+with cloud access, keep every file that build executes out of `may_change`. If
+some pull requests there merge by themselves, set `"draft": true`.
+
 Then the one call that proves the whole stack from inside the runtime, without
 touching a ticket:
 
@@ -430,9 +467,11 @@ burns budget for nothing.
 
 - **Renew the subscription token.** Calendar it. Expiry is silent; the agent
   falls back to the metered key and keeps working.
-- **Rotate the API token, the app password and the repo token.** A fine-grained
-  token expires at a known date, and the API reports it on every authenticated
-  response — warn from 30 days out rather than keeping a reminder elsewhere.
+- **Rotate the API token and the app password.** The client's GitHub App has
+  nothing that expires. An older install on a shared or fine-grained token
+  should move to `make github-login`. Until then, that token expires at a known
+  date, and the API reports it on every authenticated response — warn from 30
+  days out rather than keeping a reminder elsewhere.
 - **Re-derive the taxonomy** after any upstream filer change.
 - **Run `/wiki-triage`** weekly, or the inbox becomes the transcript the wiki
   exists not to be.
