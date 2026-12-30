@@ -50,10 +50,11 @@ def app_jwt(app_id, key):
     now = int(time.time())
     msg = b64(b'{"alg":"RS256","typ":"JWT"}') + b"." + b64(json.dumps({"iat": now - 60, "exp": now + 540, "iss": str(app_id)}).encode())
     r, w = os.pipe()  # the key goes through a pipe: never on disk, never in a process list
+    fds = "/proc/self/fd" if os.path.isdir("/proc/self/fd") else "/dev/fd"  # Lambda has no /dev/fd; macOS has no /proc
     try:
         os.write(w, key.strip().encode() + b"\n")
         os.close(w)
-        sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", f"/dev/fd/{r}"], input=msg, pass_fds=(r,),
+        sig = subprocess.run(["openssl", "dgst", "-sha256", "-sign", f"{fds}/{r}"], input=msg, pass_fds=(r,),
                              capture_output=True, timeout=20)
     finally:
         os.close(r)
