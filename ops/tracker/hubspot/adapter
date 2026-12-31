@@ -125,16 +125,26 @@ def rich(s):
     return html.escape(s.strip()).replace("\n", "<br>")
 
 
-def notes(tid):
-    ids, out = linked(tid, "notes"), []
+def attached(tid, kind, *props):
+    """[(id, properties)] of every note or call on the ticket."""
+    ids, out = linked(tid, kind), []
     for i in range(0, len(ids), 100):
-        got = api("POST", f"{NOTES}/batch/read", {
+        got = api("POST", f"/crm/objects/{V}/{kind}/batch/read", {
             "inputs": [{"id": n} for n in ids[i:i + 100]],
-            "properties": ["hs_note_body", "hs_createdate", "hubspot_owner_id"]}).get("results") or []
+            "properties": ["hs_createdate", *props]}).get("results") or []
         if len(got) != len(ids[i:i + 100]):
-            sys.exit(f"ticket {tid}: some notes could not be read")
-        out += [n["properties"] for n in got]
+            sys.exit(f"ticket {tid}: some {kind} could not be read")
+        out += [(n["id"], n["properties"]) for n in got]
     return out
+
+
+def notes(tid):
+    return [p for _, p in attached(tid, "notes", "hs_note_body", "hubspot_owner_id")]
+
+
+def call_text(p):
+    head = " ".join(filter(None, [(p.get("hs_call_direction") or "").capitalize(), "phone call"])).capitalize()
+    return "\n".join(filter(None, [f"[{head}] {p.get('hs_call_title') or ''}".strip(), text(p.get("hs_call_body"))]))
 
 
 def add_note(tid, body_html):
@@ -170,6 +180,11 @@ def message_text(m):
 def comments(tid):
     out = [{"author": actor_of(n.get("hubspot_owner_id")), "created": n.get("hs_createdate"),
             "public": False, "body": text(n.get("hs_note_body"))} for n in notes(tid)]
+    # A call's author is the call. Not the contact: a phone number does not prove
+    # who spoke. Not its owner: if the bot logged it, a new call would read as
+    # "we spoke last" and the runner would leave the caller waiting.
+    out += [{"author": f"call-{i}", "created": p.get("hs_createdate"), "public": False, "body": call_text(p)}
+            for i, p in attached(tid, "calls", "hs_call_title", "hs_call_body", "hs_call_direction")]
     # Other types are system events (assigned, closed, welcome text), not speech.
     out += [{"author": sender(m), "created": m["createdAt"], "public": m["type"] == "MESSAGE",
              "body": message_text(m)} for m in messages(tid) if m["type"] in ("MESSAGE", "COMMENT")]

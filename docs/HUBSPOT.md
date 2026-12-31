@@ -20,7 +20,7 @@ is. The contract is [ops/tracker/CONTRACT.md](../ops/tracker/CONTRACT.md).
    numbers, and `GET /crm/owners/2026-09` shows both.
 3. **A token** with these scopes: read and write on tickets, notes and
    conversations (`conversations.read`, `conversations.write`), and read on
-   contacts, owners and pipelines. A 403 names the scope that is missing.
+   contacts, calls, owners and pipelines. A 403 names the scope that is missing.
 4. **Settings:**
 
    ```bash
@@ -54,6 +54,7 @@ is. The contract is [ops/tracker/CONTRACT.md](../ops/tracker/CONTRACT.md).
 | status | the pipeline stage's name |
 | public comment | a reply in the ticket's inbox conversation, sent as the bot's user |
 | internal comment | a note on the ticket |
+| phone call | read as an internal comment, by `call-<call id>` |
 | account id | a HubSpot actor id: `A-<user id>`, `V-<contact id>` |
 | escalate | a new ticket in the escalation pipeline, associated with the first |
 | link-url | a note holding the link, added once |
@@ -79,8 +80,13 @@ is. The contract is [ops/tracker/CONTRACT.md](../ops/tracker/CONTRACT.md).
   `claimable` or `recent` can miss a change made a second earlier: run it again.
 - **HubSpot reports no workflow.** `transitions` lists every other stage. If you
   set pipeline rules in HubSpot, it refuses the move itself.
-- **Only inbox conversations and notes are read.** Email logged to the ticket
-  from someone's own mailbox, calls and tasks are not in `comments`.
+- **A call counts only if it is attached to the ticket.** One saved on the contact
+  alone is not in `comments`. Its author is the call, not the contact (a phone
+  number does not prove who spoke) and not the bot, so a new call never makes a
+  waiting ticket look answered. Its title and notes are read; the recording is
+  not, nor is a transcript HubSpot stores apart from the notes.
+- **Not read at all:** tasks, meetings, and email logged to the ticket from
+  someone's own mailbox.
 - **HubSpot does not start the runner.** `ops/agent/dispatch.py` is written for
   Jira's webhook. Run on a schedule, or add a HubSpot workflow that calls it.
 

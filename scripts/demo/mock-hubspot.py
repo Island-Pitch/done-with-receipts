@@ -45,7 +45,9 @@ def client(n):
 
 T = {"10000000001": ticket("0", "swap the banner"), "10000000002": ticket("0", "Phone call: call me back"),
      "10000000003": ticket("9", "not this desk's business"), "10000000004": ticket("0", "two people wrote in")}
-N, LINKS = {}, {("10000000001", "contacts"): ["301"]}
+N, LINKS = {}, {("10000000001", "contacts"): ["301"], ("10000000002", "calls"): ["30000000001"]}
+CALLS = {"30000000001": {"hs_call_title": "Answered: A Client", "hs_call_direction": "INBOUND", "hubspot_owner_id": "9001",
+                         "hs_call_body": "Wants the <b>banner</b> back.<br>Call after 3.", "hs_createdate": now()}}
 M = {"t1": [], "t2": [], "t3": []}
 THREAD_OF = {"t1": "10000000001", "t2": "10000000009", "t3": "10000000004"}      # t2 is somebody else's
 msg("t1", "S-hubspot", "Welcome!", type="WELCOME_MESSAGE")
@@ -103,8 +105,10 @@ class H(BaseHTTPRequestHandler):
             s = b["sorts"][0]
             rows.sort(key=lambda r: r["properties"][s["propertyName"]], reverse=s["direction"] == "DESCENDING")
             return self.send(200, {"total": len(rows), "results": rows[:b["limit"]]})
-        if p == "/crm/objects/2026-09/notes/batch/read":
-            return self.send(200, {"results": [{"id": i["id"], "properties": N[i["id"]]} for i in b["inputs"]]})
+        if x := re.fullmatch(r"/crm/objects/2026-09/(notes|calls)/batch/read", p):
+            rows = N if x[1] == "notes" else CALLS      # only what was asked for comes back, as in HubSpot
+            return self.send(200, {"results": [{"id": i["id"], "properties": {k: rows[i["id"]].get(k) for k in b["properties"]}}
+                                               for i in b["inputs"]]})
         if m == "POST" and (x := re.fullmatch(r"/crm/objects/2026-09/(notes|tickets)", p)):
             kind, a = x[1], b["associations"][0]
             want, need = (228, "hs_timestamp") if kind == "notes" else (452, "hs_pipeline_stage")

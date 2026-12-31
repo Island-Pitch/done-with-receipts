@@ -61,6 +61,8 @@ say () { printf '%s\n\n— The crew\n' "$2" | "$T" comment "$1" public; }
 try refused "a phone ticket has nobody to reply to in the inbox" "NOTHING was sent" say DESK-10000000002 "We called back."
 "$T" comment DESK-10000000002 internal <<<"a <b> & c" || rc=1
 try ok "a phone ticket still takes an internal note, text intact" '"body": "a <b> & c"' "$T" comments DESK-10000000002
+try ok "a call on the ticket is read, notes and all" '"body": "[Inbound phone call] Answered: A Client\nWants the banner back.\nCall after 3."' "$T" comments DESK-10000000002
+try ok "a call is not the bot speaking, even one the bot logged" '"author": "call-30000000001"' "$T" comments DESK-10000000002
 try ok "a cut-off email is read in full" "Please swap, in full" "$T" comments DESK-10000000001
 try refused "a reply that bounced is a failure" "failed to deliver" say DESK-10000000001 "BOUNCE"
 try refused "a ticket outside the desk pipeline is refused" "not in the DESK pipeline" "$T" comments DESK-10000000003
