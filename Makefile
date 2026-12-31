@@ -53,7 +53,7 @@ github-login-test: ## The GitHub login reaches this client's repositories only, 
 	@python3 ops/agent/test_github_login.py
 	@python3 ops/agent/test_code_pr.py
 
-tracker-test: ## The tracker contract's conformance test, on the files AND Jira adapters
+tracker-test: ## The tracker contract's conformance test, on every adapter we ship
 	@scripts/tracker-conformance.sh
 
 # ── The unattended runner ─────────────────────────────────────────────────────

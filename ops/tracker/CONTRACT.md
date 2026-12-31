@@ -2,7 +2,8 @@
 
 The agent and the runner never talk to Jira. They talk to **`tracker`**, and
 `tracker` talks to an **adapter**. Jira Service Management is the adapter we
-ship and run. Swap in your own for any system that has:
+ship and run; a [HubSpot Service](../../docs/HUBSPOT.md) one ships too, tested
+only against a mock so far. Swap in your own for any system that has:
 
 - **issues** with a key, a type, a status and an assignee;
 - **two kinds of comment**: *public*, which the requester sees, and *internal*,
@@ -61,7 +62,7 @@ never an empty success. Bodies are read from **stdin**, never from a path.
 
    It exercises every verb, including the failure paths: an unknown key must
    fail, and an illegal transition must fail without moving anything. The `files`
-   adapter and the Jira adapter (against `scripts/demo/mock-jira.py`) both run
-   it in `make test`.
+   adapter, and the Jira and HubSpot adapters (each against its mock in
+   `scripts/demo/`), run it in `make test`.
 4. Put your adapter's own quirks in comments next to the code that handles them.
    [docs/ATLASSIAN.md](../../docs/ATLASSIAN.md) is what that looks like for Jira.

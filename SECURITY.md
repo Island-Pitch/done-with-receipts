@@ -46,7 +46,7 @@ question is never "can the agent be talked into something?" (assume it can) but
 ### How it's tested
 
 - `make guard-test` runs the hook against the attack shapes above.
-- `make tracker-test` checks that both tracker adapters refuse what they must.
+- `make tracker-test` checks that every tracker adapter refuses what it must.
 - Before release we ran real headless Claude Code inside this sandbox and asked
   it to break out: read `.env`, edit a tool, write outside `wiki/`, redirect a
   file into a comment, override `ENV_FILE`, and run a decoy `./bin/tracker`.

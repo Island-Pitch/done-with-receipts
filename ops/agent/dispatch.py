@@ -23,7 +23,7 @@ import boto3
 AGENT = os.environ.get("AGENT_FUNCTION", "ticket-agent")
 SECRET = os.environ.get("TRIGGER_SECRET", "")
 DESK = os.environ.get("DESK_PROJECT", "DESK")
-KEY_RE = re.compile(rf"^{re.escape(DESK)}-[0-9]{{1,6}}$")
+KEY_RE = re.compile(rf"^{re.escape(DESK)}-[0-9]{{1,19}}$")
 
 lam = boto3.client("lambda")
 

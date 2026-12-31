@@ -10,7 +10,7 @@ set -euo pipefail
 TICKET="${1:-}"
 ROOT="${AGENT_REPO_ROOT:-/repo}"
 [ -f "$ROOT/ops/agent/config.sh" ] && . "$ROOT/ops/agent/config.sh"
-KEY_RE="^(${DESK_PROJECT:-DESK})-[0-9]{1,6}$"
+KEY_RE="^(${DESK_PROJECT:-DESK})-[0-9]{1,19}$"
 
 if [ -n "$TICKET" ] && ! [[ $TICKET =~ $KEY_RE ]]; then
   echo "::error:: rejected ticket key: $TICKET" >&2

@@ -61,14 +61,21 @@ rm -f /tmp/agent-auth /tmp/agent-can-push "$AGENT_USAGE_FILE" "$AGENT_PROGRESS_F
 # so adding, rotating or retiring one needs no redeploy.
 rm -f /tmp/agent-creds.env   # left behind by older images that cached here
 say "fetching credentials from the secret store"
-CREDS="$(SECRET_PREFIX="$SECRET_PREFIX" AGENT_GITHUB_REPO="${AGENT_GITHUB_REPO:-}" PYTHONPATH="$ROOT/ops/agent" python3 - <<'PY'
+CREDS="$(SECRET_PREFIX="$SECRET_PREFIX" TRACKER="${TRACKER:-jira}" AGENT_GITHUB_REPO="${AGENT_GITHUB_REPO:-}" PYTHONPATH="$ROOT/ops/agent" python3 - <<'PY'
 import boto3, os, sys
 p = os.environ["SECRET_PREFIX"].rstrip("/")
 ssm = boto3.client("ssm", region_name=os.environ.get("AWS_REGION", "us-west-2"))
+# Only the tracker in use: one install must not need another system's token.
+TRACKERS = {
+    "jira": {
+        f"{p}/jira/site":          "JIRA_SITE",
+        f"{p}/jira/email":         "JIRA_EMAIL",
+        f"{p}/jira/api-token":     "JIRA_API_TOKEN",
+    },
+    "hubspot": {f"{p}/hubspot/token": "HUBSPOT_TOKEN"},
+}
 REQUIRED = {
-    f"{p}/jira/site":              "JIRA_SITE",
-    f"{p}/jira/email":             "JIRA_EMAIL",
-    f"{p}/jira/api-token":         "JIRA_API_TOKEN",
+    **TRACKERS.get(os.environ.get("TRACKER", "jira"), {}),
     f"{p}/platform/user":          "PLATFORM_USER",
     f"{p}/platform/token":         "PLATFORM_TOKEN",
     f"{p}/platform/base":          "PLATFORM_BASE",
@@ -316,7 +323,7 @@ fi
 TICKET="$(printf '%s' "$EVENT" | jq -r '.ticket // empty' 2>/dev/null)"
 
 if [ -n "$TICKET" ]; then
-  [[ $TICKET =~ ^${DESK_PROJECT}-[0-9]{1,6}$ ]] \
+  [[ $TICKET =~ ^${DESK_PROJECT}-[0-9]{1,19}$ ]] \
     || { result error "$TICKET" "bad ticket key"; exit 0; }
 else
   # CLAIMABLE = the ball is with us and no run owns it. See

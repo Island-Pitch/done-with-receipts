@@ -248,7 +248,7 @@ def main():
             rest.append(args[i]); i += 1
     if "--summary" in opts:
         summary, body = opts["--summary"], opts.get("--body", "")
-    elif len(rest) == 1 and re.match(r"^[A-Z]+-[0-9]{1,6}$", rest[0]) and not opts:
+    elif len(rest) == 1 and re.match(r"^[A-Z]+-[0-9]{1,19}$", rest[0]) and not opts:
         summary, body = summary_of(rest[0])
     else:
         sys.exit(usage)

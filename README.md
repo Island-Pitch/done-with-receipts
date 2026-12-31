@@ -27,7 +27,8 @@ holes left open.
 >   system a customer can see, who need to trust its "done".
 > - **What it needs to run for real:** [Claude Code](https://docs.claude.com/en/docs/claude-code),
 >   a ticket system with internal and public comments (the Jira Service
->   Management adapter ships; [bring your own](#jira-is-an-adapter-bring-yours)),
+>   Management adapter ships, and a [HubSpot](docs/HUBSPOT.md) one not yet proven
+>   live; [bring your own](#jira-is-an-adapter-bring-yours)),
 >   and AWS (Lambda, SSM, ECR) or GitHub Actions for the unattended runner.
 >   `make test` and `make demo` need none of them.
 > - **Where ticket data goes:** ticket text and comments are sent to the model
@@ -123,8 +124,9 @@ TRACKER=yours CONFORMANCE_KEY=<a sandbox ticket> ops/tracker/conformance.sh
 The rules that keep a client-visible write safe sit **in front of** the adapter,
 so you never re-implement them: visibility is never defaulted, a public comment
 must pass the crew-voice gate, a body comes only on stdin, and anything
-unrecognised is refused. A second adapter backed by plain JSON files ships
-alongside the Jira one, so the whole contract fits on one screen.
+unrecognised is refused. An adapter backed by plain JSON files ships alongside,
+so the whole contract fits on one screen, and one for
+[HubSpot Service](docs/HUBSPOT.md), tested only against a mock so far.
 [ops/tracker/CONTRACT.md](ops/tracker/CONTRACT.md) has the details.
 
 ## What it's not
@@ -194,6 +196,7 @@ weaker than the state of the art and what to use instead.
 | How the human process flows alongside the agent | [docs/HUMAN-FLOW.md](docs/HUMAN-FLOW.md) |
 | Plugging in your own ticket system | [ops/tracker/CONTRACT.md](ops/tracker/CONTRACT.md) |
 | The Jira adapter: desk vs delivery, internal vs public comments, transitions, escalation | [docs/ATLASSIAN.md](docs/ATLASSIAN.md) |
+| The HubSpot adapter: setup, how tickets and inbox conversations map, what is not proven yet | [docs/HUBSPOT.md](docs/HUBSPOT.md) |
 | What the agent can and cannot reach, and what is still open | [SECURITY.md](SECURITY.md) |
 | The container, Lambda, budgets, resume, auth, CI auto-deploy, rollback | [docs/RUNNER.md](docs/RUNNER.md) |
 | How a skill is written so both runners can execute it | [docs/SKILLS.md](docs/SKILLS.md) |
@@ -214,7 +217,7 @@ bin/                          the agent's whole toolbox: tracker · triage · pr
                               platform-api · purge · progress · knowledge
 ops/
   lib/envfile.sh              resolve and export .env (worktree-safe)
-  tracker/                    the contract · policy front · jira/ + files/ adapters · conformance
+  tracker/                    the contract · policy front · jira/ + hubspot/ + files/ adapters · conformance
   queue/                      preflight · triage · scenarios.yaml (your taxonomy)
   platform/                   api.sh REST helper + the adapter contract
   agent/                      Dockerfile · entrypoint · lambda runtime · dispatcher ·
@@ -230,6 +233,7 @@ scripts/hooks/                PreToolUse guards
 |---|---|
 | `bin/`, `ops/lib`, `ops/tracker`, `ops/queue/triage.py`, `ops/queue/preflight.sh`, `ops/platform/api.sh` | **runnable** — env-driven, no client coupling |
 | `ops/tracker/jira/adapter` | **runnable** — the adapter we run; passes the conformance test against the mock in `make test` |
+| `ops/tracker/hubspot/adapter` | **runnable, unproven live** — passes the same conformance test against a mock written from HubSpot's docs. Run it on a sandbox ticket before you rely on it |
 | `ops/tracker/files/adapter` | **runnable** — a reference adapter on JSON files: the contract in ~200 lines, and a starting point for yours |
 | `ops/agent/*` | **runnable** — needs the SSM/ECR/function names in `.env` + `ops/agent/config.sh` |
 | `ops/queue/scenarios.yaml` | **example** — derive yours from the real ticket corpus |
@@ -240,7 +244,7 @@ scripts/hooks/                PreToolUse guards
 | `wiki/` | **scaffold + one example page** (`tech/environments.md`): conventions, index and hooks ready. Replace the example with your client's facts |
 | `.github/workflows/*` | **runnable** — set the repo variables and secrets named in [docs/SETUP.md](docs/SETUP.md) |
 | `make demo` | **runnable now** — mock Jira, real preflight and outcome classifier, no credentials |
-| `make test` | **runnable now** — helper self-tests, the tracker conformance test on both adapters, the guard's attack cases, wiki structure and a whitelabel leak scan. No credentials. Runs on every pull request with shellcheck |
+| `make test` | **runnable now** — helper self-tests, the tracker conformance test on every adapter, the guard's attack cases, wiki structure and a whitelabel leak scan. No credentials. Runs on every pull request with shellcheck |
 
 ## Glossary
 
