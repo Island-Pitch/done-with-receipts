@@ -44,14 +44,17 @@ def client(n):
 
 
 T = {"10000000001": ticket("0", "swap the banner"), "10000000002": ticket("0", "Phone call: call me back"),
-     "10000000003": ticket("9", "not this desk's business")}
+     "10000000003": ticket("9", "not this desk's business"), "10000000004": ticket("0", "two people wrote in")}
 N, LINKS = {}, {("10000000001", "contacts"): ["301"]}
-M = {"t1": [], "t2": []}
-THREAD_OF = {"t1": "10000000001", "t2": "10000000009"}      # t2 is somebody else's
+M = {"t1": [], "t2": [], "t3": []}
+THREAD_OF = {"t1": "10000000001", "t2": "10000000009", "t3": "10000000004"}      # t2 is somebody else's
 msg("t1", "S-hubspot", "Welcome!", type="WELCOME_MESSAGE")
 msg("t1", "V-301", "Please swap", truncationStatus="TRUNCATED", **client(301))
 msg("t1", "A-502", "on it", type="COMMENT")
 msg("t2", "V-399", "SOMEBODY ELSE", **client(399))
+# Same second, and HubSpot drops a zero fraction: 302 wrote last, but "39Z" > "39.5Z" as text.
+msg("t3", "V-301", "first", **{**client(301), "createdAt": "2026-01-01T00:00:39Z"})
+msg("t3", "V-302", "second", **{**client(302), "createdAt": "2026-01-01T00:00:39.500Z"})
 
 
 class H(BaseHTTPRequestHandler):

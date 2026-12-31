@@ -72,5 +72,12 @@ n=$((n+1)); [ -n "$ALL" ] && ! grep -q "SOMEBODY ELSE" <<<"$ALL" || { echo "FAIL
 n=$((n+1)); [ "$(curl -s -H 'Authorization: Bearer demo-token' "$HUBSPOT_API/conversations/conversations/2026-09/threads/t2/messages" | grep -o '"id"' | wc -l | tr -d ' ')" = 1 ] \
   || { echo "FAIL hubspot: wrote to another customer's thread"; rc=1; }
 n=$((n+1)); [ "$(grep -c '"body": "conformance"' <<<"$ALL")" = 1 ] || { echo "FAIL hubspot: link-url twice should leave one note"; rc=1; }
+say DESK-10000000004 "Thanks both." || rc=1
+SENT="$(curl -s -H 'Authorization: Bearer demo-token' "$HUBSPOT_API/conversations/conversations/2026-09/threads/t3/messages?after=2")"
+n=$((n+1)); grep -q '"recipients": .*client302@' <<<"$SENT" || { echo "FAIL hubspot: a reply must go to whoever wrote last"; rc=1; }
+# Every gate a key passes on its way to the agent must take a key this long.
+for f in tracker/tracker agent/lambda-run.sh agent/entrypoint.sh agent/dispatch.py queue/triage.py; do
+  n=$((n+1)); grep -Eq '\[0-9\]\{+1,19\}+\$' "$ROOT/ops/$f" || { echo "FAIL ops/$f refuses a HubSpot-length key"; rc=1; }
+done
 echo "hubspot specifics: $n cases"
 exit "$rc"
