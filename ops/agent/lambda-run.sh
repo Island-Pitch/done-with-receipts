@@ -323,7 +323,7 @@ fi
 TICKET="$(printf '%s' "$EVENT" | jq -r '.ticket // empty' 2>/dev/null)"
 
 if [ -n "$TICKET" ]; then
-  [[ $TICKET =~ ^${DESK_PROJECT}-[0-9]{1,6}$ ]] \
+  [[ $TICKET =~ ^${DESK_PROJECT}-[0-9]{1,19}$ ]] \
     || { result error "$TICKET" "bad ticket key"; exit 0; }
 else
   # CLAIMABLE = the ball is with us and no run owns it. See

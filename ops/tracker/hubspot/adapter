@@ -182,7 +182,8 @@ def reply(tid, key, body):
     if not got:
         sys.exit(f"{key} has no inbox conversation to reply to (a phone call or a hand-made ticket). "
                  "NOTHING was sent; reach the customer another way.")
-    last = max(got, key=lambda m: m["createdAt"])
+    # Same order as comments: "39Z" sorts after "39.1Z" unless the Z is stripped.
+    last = max(got, key=lambda m: (m["createdAt"] or "").rstrip("Z"))
     who = next((s for s in last.get("senders") or [] if s.get("deliveryIdentifier")), None)
     if not who:
         sys.exit(f"{key}: the customer's last message has no address to reply to; nothing was sent")
