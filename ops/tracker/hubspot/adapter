@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""HubSpot Service adapter for ops/tracker/tracker. Transport only: policy (key
+checks, visibility, the voice gate) lives in the tracker front.
+
+The ticket is the issue; the inbox thread attached to it is the conversation.
+
+    HUBSPOT_TOKEN                 credential, read at call time
+    HUBSPOT_USER_ID               the bot's HubSpot USER id (not its owner id)
+    HUBSPOT_PIPELINE              the desk's ticket pipeline id
+    HUBSPOT_ESCALATION_PIPELINE   the pipeline escalations open in; must differ
+    DESK_PROJECT ESCALATION_PROJECT key prefixes for those two (DESK, DELIV)
+    CLAIMABLE_STATUSES            comma-separated stage names
+
+A key is <prefix>-<ticket id>. People are HubSpot actor ids: A-<user id>,
+V-<contact id>. The quirks are below, by the code. Setup: docs/HUBSPOT.md.
+"""
+import html, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+
+BASE = (os.environ.get("HUBSPOT_API") or "https://api.hubapi.com").rstrip("/")
+V = "2026-09"
+TICKETS, NOTES = f"/crm/objects/{V}/tickets", f"/crm/objects/{V}/notes"
+THREADS = f"/conversations/conversations/{V}/threads"
+PIPES = {os.environ.get("DESK_PROJECT") or "DESK": "HUBSPOT_PIPELINE",
+         os.environ.get("ESCALATION_PROJECT") or "DELIV": "HUBSPOT_ESCALATION_PIPELINE"}
+DESK, DELIV = list(PIPES) if len(PIPES) == 2 else sys.exit("DESK_PROJECT and ESCALATION_PROJECT must differ")
+FIELDS = ("subject,content,hs_pipeline,hs_pipeline_stage,hubspot_owner_id,hs_ticket_category,"
+          "createdate,hs_lastmodifieddate")
+EMAIL_CHANNEL = "1002"
+
+
+def env(name):
+    return os.environ.get(name) or sys.exit(f"{name} is not set")
+
+
+def api(method, path, body=None, params=None, missing_ok=False):
+    url = BASE + path + ("?" + urllib.parse.urlencode(params) if params else "")
+    req = urllib.request.Request(url, method=method,
+                                 data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + env("HUBSPOT_TOKEN"),
+                                          "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            raw = r.read()
+    except urllib.error.HTTPError as e:
+        if e.code == 404 and missing_ok:
+            return None
+        # A 403 names the missing scope in its body, so always show the body.
+        sys.exit(f"HTTP {e.code} on {method} {path}: {e.read()[:400]!r}")
+    except urllib.error.URLError as e:
+        sys.exit(f"cannot reach HubSpot: {e.reason}")
+    return json.loads(raw) if raw.strip() else {}
+
+
+def pages(path, **params):
+    """Every result, not the first page: half a conversation reads as a whole one."""
+    while True:
+        r = api("GET", path, params=params)
+        yield from r.get("results") or []
+        after = ((r.get("paging") or {}).get("next") or {}).get("after")
+        if not after:
+            return
+        params["after"] = after
+
+
+def pipeline(prefix):
+    pid = env(PIPES[prefix])
+    if os.environ.get("HUBSPOT_PIPELINE") == os.environ.get("HUBSPOT_ESCALATION_PIPELINE"):
+        sys.exit("HUBSPOT_PIPELINE and HUBSPOT_ESCALATION_PIPELINE must differ")
+    return pid
+
+
+def stages(prefix):
+    """[(stage id, name)] in board order."""
+    p = api("GET", f"/crm/pipelines/{V}/tickets/{pipeline(prefix)}")
+    return [(s["id"], s["label"]) for s in sorted(p["stages"], key=lambda s: s["displayOrder"])]
+
+
+def ticket(key):
+    """(id, prefix, record). ⚠️ HubSpot ids are account-wide, so any number finds
+    SOME ticket. The pipeline must match the prefix, or a key could reach a sales
+    or private ticket this desk was never given."""
+    prefix, tid = key.split("-")
+    if prefix not in PIPES:
+        sys.exit(f"{key}: unknown project {prefix} (have {DESK}, {DELIV})")
+    t = api("GET", f"{TICKETS}/{tid}", params={"properties": FIELDS})
+    if t["properties"].get("hs_pipeline") != pipeline(prefix):
+        sys.exit(f"{key}: ticket {tid} is not in the {prefix} pipeline")
+    return tid, prefix, t["properties"]
+
+
+def status_of(prefix, props):
+    sid = props.get("hs_pipeline_stage")
+    return dict(stages(prefix)).get(sid) or sys.exit(f"stage {sid} is not in the {prefix} pipeline")
+
+
+# ⚠️ TWO ids per person. Records are assigned by OWNER id, the inbox speaks in
+# USER ids, and each API rejects or misfiles the other's.
+def owner_id(actor):
+    if not re.fullmatch(r"A-\d+", actor):
+        sys.exit(f"not a HubSpot user: {actor} (want A-<user id>)")
+    return api("GET", f"/crm/owners/{V}/{actor[2:]}", params={"idProperty": "userId"})["id"]
+
+
+def actor_of(owner):
+    if not owner:
+        return None
+    o = api("GET", f"/crm/owners/{V}/{owner}", missing_ok=True)    # deactivated users are a 404
+    return f"A-{o['userId']}" if o and o.get("userId") else f"owner-{owner}"
+
+
+def bot():
+    return "A-" + env("HUBSPOT_USER_ID")
+
+
+def linked(tid, kind):
+    return [str(r["toObjectId"]) for r in pages(f"{TICKETS}/{tid}/associations/{kind}", limit=500)]
+
+
+def text(h):
+    h = re.sub(r"(?i)<br\s*/?>|</(p|div|li|h\d|blockquote)>", "\n", h or "")
+    return html.unescape(re.sub(r"<[^>]+>", "", h)).strip()
+
+
+def rich(s):
+    return html.escape(s.strip()).replace("\n", "<br>")
+
+
+def notes(tid):
+    ids, out = linked(tid, "notes"), []
+    for i in range(0, len(ids), 100):
+        got = api("POST", f"{NOTES}/batch/read", {
+            "inputs": [{"id": n} for n in ids[i:i + 100]],
+            "properties": ["hs_note_body", "hs_createdate", "hubspot_owner_id"]}).get("results") or []
+        if len(got) != len(ids[i:i + 100]):
+            sys.exit(f"ticket {tid}: some notes could not be read")
+        out += [n["properties"] for n in got]
+    return out
+
+
+def add_note(tid, body_html):
+    api("POST", NOTES, {
+        "properties": {"hs_timestamp": int(time.time() * 1000), "hs_note_body": body_html,
+                       "hubspot_owner_id": owner_id(bot())},
+        "associations": [{"to": {"id": tid}, "types": [
+            {"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": 228}]}]})   # note -> ticket
+
+
+def messages(tid):
+    """Every message on the ticket's own threads, each with its thread id."""
+    out = []
+    for th in pages(THREADS, associatedTicketId=tid, association="TICKET", limit=100):
+        # LOAD-BEARING: check the answer, don't trust the filter. If it were ever
+        # ignored, a reply would go to another customer.
+        if str((th.get("threadAssociations") or {}).get("associatedTicketId")) == tid:
+            out += [dict(m, thread=th["id"]) for m in pages(f"{THREADS}/{th['id']}/messages", limit=100)]
+    return out
+
+
+def sender(m):
+    # createdBy can be the app that made the call; the sender is who it speaks for.
+    return next((s["actorId"] for s in m.get("senders") or [] if s.get("actorId")), m.get("createdBy"))
+
+
+def message_text(m):
+    if m.get("truncationStatus") == "TRUNCATED":
+        m = api("GET", f"{THREADS}/{m['thread']}/messages/{m['id']}/original-content")
+    return (m.get("text") or text(m.get("richText"))).strip()
+
+
+def comments(tid):
+    out = [{"author": actor_of(n.get("hubspot_owner_id")), "created": n.get("hs_createdate"),
+            "public": False, "body": text(n.get("hs_note_body"))} for n in notes(tid)]
+    # Other types are system events (assigned, closed, welcome text), not speech.
+    out += [{"author": sender(m), "created": m["createdAt"], "public": m["type"] == "MESSAGE",
+             "body": message_text(m)} for m in messages(tid) if m["type"] in ("MESSAGE", "COMMENT")]
+    return sorted(out, key=lambda c: (c["created"] or "").rstrip("Z"))   # "39Z" sorts after "39.1Z"
+
+
+def reply(tid, key, body):
+    """Answer the newest customer message, on the channel it came in on."""
+    got = [m for m in messages(tid) if m["type"] == "MESSAGE" and m.get("direction") == "INCOMING"]
+    if not got:
+        sys.exit(f"{key} has no inbox conversation to reply to (a phone call or a hand-made ticket). "
+                 "NOTHING was sent; reach the customer another way.")
+    last = max(got, key=lambda m: m["createdAt"])
+    who = next((s for s in last.get("senders") or [] if s.get("deliveryIdentifier")), None)
+    if not who:
+        sys.exit(f"{key}: the customer's last message has no address to reply to; nothing was sent")
+    to = {"actorId": who.get("actorId"), "deliveryIdentifiers": [who["deliveryIdentifier"]]}
+    if who.get("name"):
+        to["name"] = who["name"]
+    msg = {"type": "MESSAGE", "text": body.strip(), "richText": rich(body), "attachments": [],
+           "recipients": [to], "senderActorId": bot(),
+           "channelId": last["channelId"], "channelAccountId": last["channelAccountId"]}
+    if str(last["channelId"]) == EMAIL_CHANNEL:
+        to["recipientField"] = "TO"
+        subject = last.get("subject") or "Your request"
+        msg["subject"] = subject if subject.lower().startswith("re:") else "Re: " + subject
+    path = f"{THREADS}/{last['thread']}/messages"
+    new = api("POST", path, msg).get("id") or sys.exit("send returned no message id")
+    # Accepted is not delivered: read it back. HubSpot can still fail it later.
+    state = (api("GET", f"{path}/{new}").get("status") or {}).get("statusType")
+    if state == "FAILED":
+        sys.exit(f"{key}: HubSpot accepted the reply, then failed to deliver it")
+
+
+def search(filters, sort, direction, n):
+    # ⚠️ Search lags writes by "a few moments" (HubSpot's words). Fine for finding
+    # work; never use it to confirm a write. One ticket is always read by id.
+    return api("POST", f"{TICKETS}/search", {
+        "filterGroups": [{"filters": [{"propertyName": "hs_pipeline", "operator": "EQ",
+                                       "value": pipeline(DESK)}] + filters}],
+        "sorts": [{"propertyName": sort, "direction": direction}],
+        "properties": FIELDS.split(","), "limit": n}).get("results") or []
+
+
+def main(verb, *a):
+    if verb == "whoami":
+        owner_id(bot())      # proves the token works and the user exists
+        print(bot())
+    elif verb == "count":
+        print(len(search([], "createdate", "DESCENDING", 50)))
+    elif verb == "claimable":
+        names = {s.strip().lower() for s in os.environ.get("CLAIMABLE_STATUSES", "").split(",") if s.strip()}
+        ids = {n.lower(): i for i, n in stages(DESK)}
+        # A misspelt stage would match nothing, and nothing looks like idle.
+        if not names or names - set(ids):
+            sys.exit(f"CLAIMABLE_STATUSES must name stages of the desk pipeline; have: {', '.join(ids)}")
+        for t in search([{"propertyName": "hubspot_owner_id", "operator": "EQ", "value": owner_id(bot())},
+                         {"propertyName": "hs_pipeline_stage", "operator": "IN",
+                          "values": [ids[n] for n in names]}], "createdate", "ASCENDING", 50):
+            print(f"{DESK}-{t['id']}")
+    elif verb == "recent":
+        since, names = int((time.time() - int(a[0]) * 86400) * 1000), dict(stages(DESK))
+        for t in search([{"propertyName": "hs_lastmodifieddate", "operator": "GTE", "value": str(since)}],
+                        "hs_lastmodifieddate", "DESCENDING", 40):
+            p = t["properties"]
+            print(f"{DESK}-{t['id']}\t{names.get(p['hs_pipeline_stage'], '?')}\t{p['hs_lastmodifieddate']}")
+    elif verb == "get":
+        tid, prefix, p = ticket(a[0])
+        people = [f"V-{c}" for c in linked(tid, "contacts")]
+        print(json.dumps({"key": a[0], "type": p.get("hs_ticket_category") or "Ticket", "project": prefix,
+                          "summary": p.get("subject"), "description": text(p.get("content")),
+                          "status": status_of(prefix, p), "assignee": actor_of(p.get("hubspot_owner_id")),
+                          "reporter": people[0] if people else None, "participants": people,
+                          "created": p.get("createdate"), "updated": p.get("hs_lastmodifieddate")}, indent=1))
+    elif verb == "status":
+        _, prefix, p = ticket(a[0])
+        print(status_of(prefix, p))
+    elif verb == "comments":
+        print(json.dumps(comments(ticket(a[0])[0]), indent=1))
+    elif verb == "comment":
+        tid, body = ticket(a[0])[0], sys.stdin.read()
+        if a[1] == "public":
+            reply(tid, a[0], body)
+        else:
+            # A note on the ticket, not a COMMENT in the thread: a phone ticket has
+            # no thread, a note carries its author, and it cannot be sent to anyone.
+            add_note(tid, rich(body))
+    elif verb in ("transitions", "transition"):
+        # ponytail: HubSpot reports no workflow, so every other stage is a legal
+        # move. Pipeline rules set in HubSpot still refuse with an HTTP error.
+        tid, prefix, p = ticket(a[0])
+        legal = [(i, n) for i, n in stages(prefix) if i != p["hs_pipeline_stage"]]
+        if verb == "transitions":
+            print("\n".join(n for _, n in legal))
+            return
+        sid = next((i for i, n in legal if n.lower() == a[1].lower()), None)
+        if not sid:
+            sys.exit(f"NOT LEGAL: no move from here to '{a[1]}'. Legal: {', '.join(n for _, n in legal)}")
+        api("PATCH", f"{TICKETS}/{tid}", {"properties": {"hs_pipeline_stage": sid}})
+    elif verb == "assign":
+        api("PATCH", f"{TICKETS}/{ticket(a[0])[0]}", {"properties": {"hubspot_owner_id": owner_id(a[1])}})
+    elif verb == "escalate":
+        tid = ticket(a[0])[0]
+        # The type goes in the subject: hs_ticket_category takes only the options
+        # each account has defined, and rejects the rest.
+        new = str(api("POST", TICKETS, {
+            "properties": {"subject": f"[{a[1]}] {a[2]}", "content": sys.stdin.read().strip(),
+                           "hs_pipeline": pipeline(DELIV), "hs_pipeline_stage": stages(DELIV)[0][0]},
+            "associations": [{"to": {"id": tid}, "types": [
+                {"associationCategory": "HUBSPOT_DEFINED", "associationTypeId": 452}]}]    # ticket -> ticket
+        }).get("id") or sys.exit("create returned no id"))
+        if new not in linked(tid, "tickets"):
+            sys.exit(f"created {DELIV}-{new} but the link from {a[0]} did not read back")
+        print(f"{DELIV}-{new}")
+    elif verb == "link-url":
+        # HubSpot tickets have no link field, so a link is a note, posted once.
+        tid, href = ticket(a[0])[0], f'href="{html.escape(a[1])}"'
+        if not any(href in (n.get("hs_note_body") or "") for n in notes(tid)):
+            add_note(tid, f"<a {href}>{html.escape(a[2])}</a>")
+    else:
+        sys.exit(f"hubspot adapter: unknown verb {verb}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

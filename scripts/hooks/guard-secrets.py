@@ -27,7 +27,7 @@ import os
 import re
 import sys
 
-SECRET = (r"(JIRA_API_TOKEN|JIRA_EMAIL|PLATFORM_TOKEN|PLATFORM_USER|ANTHROPIC_API_KEY"
+SECRET = (r"(JIRA_API_TOKEN|JIRA_EMAIL|HUBSPOT_TOKEN|PLATFORM_TOKEN|PLATFORM_USER|ANTHROPIC_API_KEY"
           r"|CLAUDE_CODE_OAUTH_TOKEN|GITHUB_TOKEN|GH_TOKEN|AWS_[A-Z_]+)")
 WORDS = [
     (r"/proc/", "reads /proc"),
@@ -177,7 +177,7 @@ def selftest():
         "find . -de'lete'", "find . '-exec' id +", "find . '-fprint' /tmp/x", "python3 -c 1", "xargs id",
         "# note\nid", "if true", "! id",
         "./bin/tracker get X-1", "tracker2 get X-1",
-        'tracker comment X-1 internal "$JIRA_API_TOKEN"',
+        'tracker comment X-1 internal "$JIRA_API_TOKEN"', 'tracker comment X-1 internal "$HUBSPOT_TOKEN"',
         "tracker comment X-1 internal <<<${GITHUB_TOKEN}",
         "tracker comment X-1 internal < /proc/self/environ",
         "tracker comment X-1 internal <<< \"$(cat ~/.ssh/id)\"",

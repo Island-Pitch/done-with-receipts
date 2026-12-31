@@ -56,7 +56,7 @@ fi
 # the first pass this repo shipped two real keys in a doc and nothing noticed,
 # because nothing was looking for the pattern.
 KEY_OK='TIER|DESK|DELIV|CVE|ISO|SOC|RFC|HTTP|UTF|SHA|GB|KB|MB'
-KEYS="$(grep -rInoE '\b[A-Z]{2,5}-[0-9]{1,6}\b' . \
+KEYS="$(grep -rInoE '\b[A-Z]{2,5}-[0-9]{1,19}\b' . \
   --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=__pycache__ \
   --exclude='check-whitelabel.sh' --exclude='.whitelabel-deny' 2>/dev/null \
   | grep -vE ":($KEY_OK)-[0-9]+$" || true)"

@@ -26,7 +26,8 @@ usage () { sed -n '/^| `/p' "$ROOT/ops/tracker/CONTRACT.md" | cut -d'|' -f2 | tr
 die () { echo "$1" >&2; exit "${2:-2}"; }
 # Whole-string match, never grep: grep matches line by line, so "DESK-1<newline>
 # anything" would pass a line-based check.
-key () { [[ ${1:-} =~ ^[A-Z][A-Z0-9]*-[0-9]{1,7}$ ]] || die "not an issue key: ${1:-<missing>}"; }
+# 19 digits: some systems (HubSpot) number tickets account-wide, not from 1.
+key () { [[ ${1:-} =~ ^[A-Z][A-Z0-9]*-[0-9]{1,19}$ ]] || die "not an issue key: ${1:-<missing>}"; }
 arity () { [ "$1" -eq "$2" ] || die "tracker $VERB takes $2 argument(s), got $1. A multi-word value must be ONE quoted argument; a body goes on stdin."; }
 body () {
   # A body comes from stdin and only stdin. A path argument would let any caller
